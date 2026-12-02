@@ -1812,3 +1812,28 @@ When a whole model family fails on Google's side (measured on 2026-10-26: two ge
 **The generic failure sentence**: when the whole answer (with surrounding whitespace trimmed, runs of whitespace collapsed, case-insensitive) is exactly `I seem to be encountering an error. Can I try something else for you?` (or a sentence added via `GEMINI_FAILURE_REPLIES`), it is handled as an upstream failure: the next account is tried; if all fail, `/v1/chat/completions` tries the third-party fallback first, otherwise the answer is **502 `api_error`** (`{"error": {..., "type": "api_error"}}` for OpenAI / Gemini native / Responses, `{"type": "error", "error": {"type": "api_error", ...}}` for Anthropic; the image endpoint returns 502 too). Streaming requests get the same in-protocol error event as any other upstream error: the OpenAI error frame has `type` `api_error` and `code` `502`; the Anthropic `error` event and the Gemini native NDJSON error line have `type` `api_error`; in Responses, `response.failed` carries `error.code` `internal_error`; the deep-research endpoints keep answering 500. An answer that merely contains or starts with the sentence, or comes with generated images, is not affected, and neither is an answer to a user who asked for that very sentence. The sentence is never saved into the conversation record; the account only gets a short cooldown and the failure does not count toward its consecutive failures. Streaming requests hold back an opening that could still grow into the sentence (only the first few words of an answer) and release it as soon as it diverges. Since v1.6.47, Gemini's canned "language model" refusals (e.g. `I'm just a language model, so I can't help you with that.` or the Chinese `我只是一个语言模型，无法提供这方面的帮助。`) are recognised built-in and handled the same way (another account / fallback / 502), but they do not count toward the model circuit breaker, because one particular question can trigger such a refusal every time. Curly quotes are compared as straight quotes.
 
 **Model outage breaker** (applies to `/v1/chat/completions` only): when `MODEL_BREAKER_THRESHOLD` (default 2) **different requests** fail in a suspected-outage way on the same model family within the window (`MODEL_BREAKER_WINDOW`, default 300 s) — the failure sentence, a non-streaming generation timeout with almost no data received (< 1 KB), a streaming timeout without any progress — the breaker opens for `MODEL_BREAKER_COOLDOWN` (default 60) seconds. Meanwhile `/v1/chat/completions` requests with `FALLBACK_ENABLED` on and a fallback candidate available **are answered by the third-party fallback directly** instead of first waiting out a whole budget (streams still get their first frame at once and keep-alive frames while the fallback works); if the fallback cannot answer, Google is called as usual and the fallback is not retried afterwards. When the period ends, one real request probes Google: a success closes the breaker at once, a failure doubles the period (capped at `MODEL_BREAKER_MAX_COOLDOWN`). Requests without a fallback, the other protocols, deep research and image generation always call Google as usual, and their results still update the breaker; only the failing family is affected. The state per family is in `model_breakers` of `GET /admin/status` (and `GET /admin/accounts`); it is cleared on restart.
+
+## Temporary Gemini conversations
+
+For Gemini Web requests, send `X-Temporary-Conversation: true` to create a native
+temporary chat that does not appear in Gemini's conversation history. Alternatively,
+include `Temporary Conversation` in a user or system prompt. Matching is case
+insensitive. Only the correctly spelled phrase is accepted; abbreviated and
+misspelled variants do not enable temporary mode.
+The marker enables temporary mode even if the header is `false`, and is removed
+from the prompt sent to Gemini.
+
+```bash
+curl http://localhost:5918/v1/chat/completions \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "X-Temporary-Conversation: true" \
+  -d '{"model":"gemini-flash","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+This applies to streaming and non-streaming requests through the OpenAI, Claude,
+Gemini, and Responses routes when using the Gemini Web backend. Each temporary
+request starts fresh: resend the full message history for multiple turns, and
+include the header or marker on each request. Existing saved conversations are
+neither resumed nor overwritten. Local request logging remains governed by the
+existing logging settings. Third-party API backends have their own history policies.

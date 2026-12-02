@@ -24,6 +24,7 @@ from app.core.usage_stats import UsageStatsStore
 from app.core.usage_timer import snapshot_loop
 from app.core.log_store import LogStore, create_log_record
 from app.core.request_timing import begin_request_timing
+from app.core.temporary_conversation import TemporaryConversationMiddleware
 from app.routers import openai, claude, gemini, research
 from app.routers import responses as responses_router
 from app.routers import admin
@@ -230,6 +231,7 @@ app.add_middleware(
 # settings.rate_limit_enabled 动态决定。默认 rate_limit_enabled=False → 全部旁路，零回归。
 app.state.limiter = limiter
 app.add_middleware(SlowAPIMiddleware)
+app.add_middleware(TemporaryConversationMiddleware)
 
 
 @app.exception_handler(RateLimitExceeded)

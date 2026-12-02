@@ -12,6 +12,7 @@ import hashlib
 import asyncio
 from collections import OrderedDict
 from pathlib import Path
+from app.core.temporary_conversation import temporary_conversation
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "data")) / "conversations"
 MAX_CONVERSATIONS = 200
@@ -129,10 +130,16 @@ class ConversationStore:
             (DATA_DIR / f"{_safe_file_id(oldest_key)}.json").unlink(missing_ok=True)
 
     async def get(self, conv_id: str) -> Conversation | None:
+        if temporary_conversation.get():
+            return None
         async with self._lock:
             return self._conversations.get(conv_id)
 
     async def create(self, conv_id: str, model: str) -> Conversation:
+        if temporary_conversation.get():
+            conv = Conversation(conv_id)
+            conv.model = model
+            return conv
         async with self._lock:
             self._evict_old()
             conv = Conversation(conv_id)
@@ -141,6 +148,8 @@ class ConversationStore:
             return conv
 
     async def update(self, conv: Conversation):
+        if temporary_conversation.get():
+            return
         async with self._lock:
             self._conversations[conv.id] = conv
             self._conversations.move_to_end(conv.id)

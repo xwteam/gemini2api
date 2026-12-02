@@ -20,6 +20,7 @@ from curl_cffi.requests import AsyncSession, RequestsError
 
 from app.config import settings
 from app.core import keepalive_modes
+from app.core.temporary_conversation import prepare_temporary_prompt
 from app.core.fingerprint.config import fingerprint_config
 from app.core.fingerprint.header_builder import header_builder
 from app.core.fingerprint.cookie_jar import (
@@ -3449,6 +3450,7 @@ class GeminiWebClient:
 
     def _encode_payload(self, prompt: str, model: str, conversation_id: str = "",
                         file_ids: list | None = None, gem_id: str | None = None) -> str:
+        prompt, conversation_id, temporary = prepare_temporary_prompt(prompt, conversation_id)
         # 续接：第 2 格放 [cid, rid, rcid] 列表（缺的位置 None）；新会话 / 坏值放 null，与改动前
         # 逐字节一致。绝不放字符串（见 parse_conversation_metadata）。
         conv_param = parse_conversation_metadata(conversation_id)
@@ -3465,6 +3467,9 @@ class GeminiWebClient:
             if len(inner_list) < 20:
                 inner_list.extend([None] * (20 - len(inner_list)))
             inner_list[19] = gem_id
+        if temporary:
+            inner_list.extend([None] * max(0, 46 - len(inner_list)))
+            inner_list[45] = 1
         inner = json.dumps(inner_list)
         outer = json.dumps([None, inner])
         return outer
@@ -3473,6 +3478,7 @@ class GeminiWebClient:
                                  file_ids: list | None = None, gem_id: str | None = None,
                                  thinking_level: int | None = None) -> tuple[str, str]:
         """PR#310 81-element thinking-path payload encoder (isolated from _encode_payload)."""
+        prompt, conversation_id, temporary = prepare_temporary_prompt(prompt, conversation_id)
         DEFAULT_METADATA = ["", "", "", None, None, None, None, None, None, ""]
         if file_ids:
             file_data = [[[fid], fname] for fid, fname in file_ids]
@@ -3501,6 +3507,8 @@ class GeminiWebClient:
         inner[27] = 1
         inner[30] = [4]
         inner[41] = [1]
+        if temporary:
+            inner[45] = 1
         inner[53] = 0
         inner[59] = uuid_val
         inner[61] = []
