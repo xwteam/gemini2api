@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="zh-CN" id="html-root">
+<html lang="en-US" id="html-root">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>登录 - Gemini2API</title>
+    <title data-i18n="login.title">Login</title>
     <link rel="icon" type="image/png" href="components/logo.png?v=1">
     <style>
         * {
@@ -256,7 +256,7 @@
     </style>
 </head>
 <body>
-    <button class="theme-toggle" id="themeToggle" aria-label="切换主题">
+    <button class="theme-toggle" id="themeToggle" aria-label="Toggle theme" data-i18n-aria-label="common.toggleTheme">
         <svg class="theme-icon" id="themeIcon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
         </svg>
@@ -264,20 +264,29 @@
 
     <div class="login-container">
         <div class="login-card">
+            <label for="loginLanguage" data-i18n="common.language">Language</label>
+            <select id="loginLanguage" class="form-input" style="margin-bottom: 1.5rem">
+                <option value="en-US">English</option>
+                <option value="vi-VN">Tiếng Việt</option>
+                <option value="zh-CN">简体中文</option>
+                <option value="zh-TW">繁體中文</option>
+                <option value="ja-JP">日本語</option>
+                <option value="ko-KR">한국어</option>
+            </select>
             <div class="logo-section">
                 <h1 class="logo-title">Gemini2API</h1>
-                <p class="logo-subtitle">管理控制台</p>
+                <p class="logo-subtitle" data-i18n="login.subtitle">Gemini2API Admin Console</p>
             </div>
 
             <form id="loginForm">
                 <div class="form-group">
-                    <label for="apiKey" class="form-label">API 密钥</label>
+                    <label for="apiKey" class="form-label" data-i18n="login.apiKey">API Key</label>
                     <div class="input-wrapper">
                         <input
                             type="password"
                             id="apiKey"
                             class="form-input"
-                            placeholder="请输入您的 API 密钥"
+                            data-i18n-placeholder="login.placeholder" placeholder="Enter API key"
                             autocomplete="off"
                             required
                         >
@@ -285,17 +294,22 @@
                 </div>
 
                 <button type="submit" class="login-button" id="loginButton">
-                    <span id="buttonText">登录</span>
+                    <span id="buttonText" data-i18n="login.btn">Login</span>
                 </button>
 
                 <div class="error-message" id="errorMessage"></div>
             </form>
 
-            <p class="footer-text">请使用您的 API 密钥进行身份验证</p>
+            <p class="footer-text" data-i18n="login.footer">Use your API key to authenticate</p>
         </div>
     </div>
 
-    <script>
+    <script type="module">
+        import { t, initI18n, setLanguage, getCurrentLanguage } from './app/i18n.js';
+        const languageSelect = document.getElementById('loginLanguage');
+        languageSelect.value = getCurrentLanguage();
+        languageSelect.addEventListener('change', () => setLanguage(languageSelect.value));
+        initI18n();
         // Theme management
         const themeToggle = document.getElementById('themeToggle');
         const themeIcon = document.getElementById('themeIcon');
@@ -336,14 +350,14 @@
             e.preventDefault();
 
             if (remainingAttempts <= 0) {
-                showError('尝试次数已用完，请稍后再试');
+                showError(t('login.errLocked'));
                 return;
             }
 
             const apiKey = apiKeyInput.value.trim();
 
             if (!apiKey) {
-                showError('请输入 API 密钥');
+                showError(t('login.errEmpty'));
                 return;
             }
 
@@ -361,7 +375,7 @@
 
                 if (response.ok) {
                     localStorage.setItem('gemini2api_token', apiKey);
-                    buttonText.textContent = '登录成功';
+                    buttonText.textContent = t('login.success');
                     remainingAttempts = MAX_ATTEMPTS;
                     setTimeout(() => {
                         window.location.href = '/index.html';
@@ -369,9 +383,9 @@
                 } else if (response.status === 401 || response.status === 403) {
                     remainingAttempts--;
                     if (remainingAttempts > 0) {
-                        showError(`密码错误。还剩 ${remainingAttempts} 次尝试机会。`);
+                        showError(t('login.errWrong').replace('{n}', remainingAttempts));
                     } else {
-                        showError('尝试次数已用完，请稍后再试。');
+                        showError(t('login.errLocked'));
                         loginButton.disabled = true;
                         setTimeout(() => {
                             remainingAttempts = MAX_ATTEMPTS;
@@ -380,11 +394,11 @@
                     }
                     setLoading(false);
                 } else {
-                    showError('登录失败，请稍后重试');
+                    showError(t('login.errFailed'));
                     setLoading(false);
                 }
             } catch (error) {
-                showError('网络错误，请检查连接');
+                showError(t('login.errNetwork'));
                 setLoading(false);
             }
         });
@@ -392,9 +406,9 @@
         function setLoading(loading) {
             loginButton.disabled = loading;
             if (loading) {
-                buttonText.innerHTML = '<span class="spinner"></span><span>登录中...</span>';
+                buttonText.innerHTML = '<span class="spinner"></span>' + t('login.loggingIn');
             } else {
-                buttonText.textContent = '登录';
+                buttonText.textContent = t('login.btn');
             }
         }
 

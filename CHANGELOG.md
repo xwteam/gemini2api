@@ -4,6 +4,17 @@
 
 ---
 
+## [Unreleased] - 2026-12-02
+
+### Added
+
+- 🌐 **登录页多语言支持**：登录页默认使用 English，支持记忆语言选择，并新增 Tiếng Việt；登录标签、占位符、按钮、主题提示和错误消息会随所选语言切换。
+- 🕶 **临时 Gemini 对话文档**：补充 `X-Temporary-Conversation: true` 请求头与 `Temporary Conversation` 提示词标记的使用说明，以及临时请求不保存或续接会话的行为边界。
+
+### Docs
+
+- 📚 新增根目录英文文档 [`readme_en.md`](readme_en.md)，并在中文 README 开头添加 English version 链接。
+
 ## [1.6.57] - 2026-11-25
 
 ### Fixed

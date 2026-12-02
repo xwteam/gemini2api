@@ -1,6 +1,7 @@
 import { setLanguage, getCurrentLanguage, t } from './i18n.js';
 
-const LANGUAGES = [
+export const LANGUAGES = [
+    { code: 'vi-VN', label: 'Tiếng Việt', short: 'VI' },
     { code: 'zh-CN', label: '简体中文', short: '简' },
     { code: 'zh-TW', label: '繁體中文', short: '繁' },
     { code: 'en-US', label: 'English', short: 'EN' },

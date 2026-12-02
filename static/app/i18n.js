@@ -1885,12 +1885,37 @@ const translations = {
     }
 };
 
+
+translations['vi-VN'] = {
+ 'common.language': 'Ngôn ngữ', 'common.toggleTheme': 'Đổi giao diện',
+ 'login.title': 'Đăng nhập', 'login.subtitle': 'Bảng quản trị Gemini2API',
+ 'login.apiKey': 'Khóa API', 'login.btn': 'Đăng nhập', 'login.placeholder': 'Nhập khóa API',
+ 'login.footer': 'Sử dụng khóa API để xác thực', 'login.errEmpty': 'Vui lòng nhập khóa API',
+ 'login.errWrong': 'Khóa API không đúng. Còn {n} lần thử.', 'login.errLocked': 'Đã hết lượt thử. Vui lòng thử lại sau.',
+ 'login.errFailed': 'Đăng nhập thất bại. Vui lòng thử lại', 'login.errNetwork': 'Lỗi mạng. Vui lòng kiểm tra kết nối',
+ 'login.loggingIn': 'Đang đăng nhập...', 'login.success': 'Đăng nhập thành công',
+ 'header.subtitle': 'Bảng quản trị', 'header.logout': 'Đăng xuất', 'header.restart': 'Khởi động lại',
+ 'nav.dashboard': 'Tổng quan', 'nav.accounts': 'Tài khoản', 'nav.playground': 'Thử mô hình',
+ 'nav.usage': 'Thống kê sử dụng', 'nav.logs': 'Nhật ký', 'nav.apiKeys': 'Quản lý API',
+ 'nav.settings': 'Cài đặt', 'nav.gems': 'Quản lý Gem', 'nav.accessKeys': 'Khóa truy cập'
+};
+const loginExtras = {
+ 'en-US': ['Language', 'Toggle theme', 'Use your API key to authenticate'],
+ 'zh-CN': ['语言', '切换主题', '请使用您的 API 密钥进行身份验证'],
+ 'zh-TW': ['語言', '切換主題', '請使用您的 API 金鑰進行身分驗證'],
+ 'ja-JP': ['言語', 'テーマを切り替え', 'APIキーで認証してください'],
+ 'ko-KR': ['언어', '테마 전환', 'API 키로 인증하세요']
+};
+for (const [locale, [language, theme, footer]] of Object.entries(loginExtras)) {
+ Object.assign(translations[locale], {'common.language': language, 'common.toggleTheme': theme, 'login.footer': footer});
+}
+
 const LANG_KEY = 'gemini2api_lang';
-let currentLang = localStorage.getItem(LANG_KEY) || 'zh-CN';
+let currentLang = localStorage.getItem(LANG_KEY) || 'en-US';
 
 export function t(key) {
-    const lang = translations[currentLang] || translations['zh-CN'];
-    return lang[key] || translations['zh-CN'][key] || key;
+    const lang = translations[currentLang] || translations['en-US'];
+    return lang[key] || translations['en-US'][key] || key;
 }
 
 export function setLanguage(lang) {
@@ -1905,6 +1930,10 @@ export function getCurrentLanguage() {
 }
 
 export function updatePageLanguage() {
+    document.documentElement.lang = currentLang;
+    document.querySelectorAll('[data-i18n-aria-label]').forEach(el => {
+        el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria-label')));
+    });
     document.querySelectorAll('[data-i18n]').forEach(el => {
         const key = el.getAttribute('data-i18n');
         el.textContent = t(key);
