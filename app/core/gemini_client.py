@@ -1655,7 +1655,8 @@ def _resolve_model(model_name: str, family_model: dict[str, str] | None = None) 
     return name
 
 
-def _build_model_header(model_name: str, models: dict | None = None) -> dict[str, str]:
+def _build_model_header(model_name: str, models: dict | None = None, *,
+                        temporary: bool = False) -> dict[str, str]:
     """models 默认 None = 模块级写死表（既有调用方逐字节不变）；传实例表才看得见发现到的模型。"""
     resolved = _resolve_model(model_name)
     model_info = (models or GEMINI_MODELS).get(resolved)
@@ -1667,8 +1668,9 @@ def _build_model_header(model_name: str, models: dict | None = None) -> dict[str
         logger.warning("No model header for %r (resolved=%r): the request would go out "
                        "without a model id", model_name, resolved)
         return {}
+    temporary_flag = "true" if temporary else "0"
     return {
-        MODEL_HEADER_KEY: f'[1,null,null,null,"{model_info["id"]}",null,null,0,[4],null,null,{model_info["capacity"]}]',
+        MODEL_HEADER_KEY: f'[1,null,null,null,"{model_info["id"]}",null,null,{temporary_flag},[4],null,null,{model_info["capacity"]}]',
         "x-goog-ext-73010989-jspb": "[0]",
         "x-goog-ext-73010990-jspb": "[0]",
     }
@@ -1676,7 +1678,8 @@ def _build_model_header(model_name: str, models: dict | None = None) -> dict[str
 
 def _build_model_header_thinking(model_name: str, session_uuid: str,
                                  thinking_level: int | None = None,
-                                 models: dict | None = None) -> dict[str, str]:
+                                 models: dict | None = None, *,
+                                 temporary: bool = False) -> dict[str, str]:
     """PR#310 17-element model header；第 15 位是思考档位（见 THINKING_LEVEL_LOW/MEDIUM/HIGH）。
 
     models 默认 None = 模块级写死表（既有调用方逐字节不变）。
@@ -1690,6 +1693,8 @@ def _build_model_header_thinking(model_name: str, session_uuid: str,
            None, None, info["capacity"], None, None, mn]
     arr.append(int(thinking_level or THINKING_LEVEL_DEFAULT))
     arr.append(session_uuid)
+    if temporary:
+        arr[7] = True
     return {
         MODEL_HEADER_KEY: json.dumps(arr),
         "x-goog-ext-73010989-jspb": "[0]",
@@ -3469,7 +3474,7 @@ class GeminiWebClient:
             inner_list[19] = gem_id
         if temporary:
             inner_list.extend([None] * max(0, 46 - len(inner_list)))
-            inner_list[45] = 1
+            inner_list[45] = True
         inner = json.dumps(inner_list)
         outer = json.dumps([None, inner])
         return outer
@@ -3508,7 +3513,7 @@ class GeminiWebClient:
         inner[30] = [4]
         inner[41] = [1]
         if temporary:
-            inner[45] = 1
+            inner[45] = True
         inner[53] = 0
         inner[59] = uuid_val
         inner[61] = []
@@ -3639,15 +3644,16 @@ class GeminiWebClient:
             if not file_ids:
                 logger.warning("All attachment uploads failed, streaming text-only")
 
+        temporary = prepare_temporary_prompt(prompt, conversation_id)[2]
         if extended_thinking:
             level = thinking_level_of(extended_thinking)
             encoded, uuid_val = self._encode_payload_thinking(prompt, resolved, conversation_id, file_ids,
                                                               gem_id, level)
             model_headers = _build_model_header_thinking(resolved, self._session_uuid, level,
-                                                         self._model_table())
+                                                         self._model_table(), temporary=temporary)
         else:
             encoded = self._encode_payload(prompt, resolved, conversation_id, file_ids, gem_id)
-            model_headers = _build_model_header(resolved, self._model_table())
+            model_headers = _build_model_header(resolved, self._model_table(), temporary=temporary)
         form_data = {"at": self._session_token, "f.req": encoded}
         headers = self._get_headers("POST", content_type="application/x-www-form-urlencoded")
         if model_headers:
@@ -3973,15 +3979,16 @@ class GeminiWebClient:
             if not file_ids:
                 logger.warning("All attachment uploads failed, falling back to text-only")
 
+        temporary = prepare_temporary_prompt(prompt, conversation_id)[2]
         if extended_thinking:
             level = thinking_level_of(extended_thinking)
             encoded, uuid_val = self._encode_payload_thinking(prompt, resolved, conversation_id, file_ids,
                                                               gem_id, level)
             model_headers = _build_model_header_thinking(resolved, self._session_uuid, level,
-                                                         self._model_table())
+                                                         self._model_table(), temporary=temporary)
         else:
             encoded = self._encode_payload(prompt, resolved, conversation_id, file_ids, gem_id)
-            model_headers = _build_model_header(resolved, self._model_table())
+            model_headers = _build_model_header(resolved, self._model_table(), temporary=temporary)
         form_data = {"at": self._session_token, "f.req": encoded}
         headers = self._get_headers("POST", content_type="application/x-www-form-urlencoded")
         if model_headers:

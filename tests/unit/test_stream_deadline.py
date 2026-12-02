@@ -516,12 +516,19 @@ def test_growing_thoughts_are_progress(monkeypatch):
 # 真的中止传输（H.1）
 # ---------------------------------------------------------------------------
 
-def test_the_timeout_reaches_the_caller_within_a_second_while_heartbeats_continue(monkeypatch):
+@pytest.mark.parametrize("temporary", [False, True])
+def test_the_timeout_reaches_the_caller_within_a_second_while_heartbeats_continue(monkeypatch, temporary):
     """验收：服务端持续发心跳时，TimeoutError 子类在期限后 1 秒内到达调用方。
 
     0.7.4 的 stream 上下文退出时只会等后台传输自己结束；不先关 session，这里要等到第 3600 秒。"""
     up = _Upstream(events=_heartbeats(0.0, 3600.0, 5.0), end_at=3600.0)
-    out = _drive(_client(monkeypatch, up))
+    from app.core.temporary_conversation import temporary_conversation
+
+    token = temporary_conversation.set(temporary)
+    try:
+        out = _drive(_client(monkeypatch, up))
+    finally:
+        temporary_conversation.reset(token)
 
     assert isinstance(out.error, gc.GenerationStalled)
     assert out.elapsed < 120.0 + 1.0, f"异常 {out.elapsed:.1f}s 才到调用方"

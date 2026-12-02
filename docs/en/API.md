@@ -1823,6 +1823,11 @@ misspelled variants do not enable temporary mode.
 The marker enables temporary mode even if the header is `false`, and is removed
 from the prompt sent to Gemini.
 
+Temporary requests set the native temporary-chat flags in both the generation
+payload and the model header, including when thinking is enabled. A stalled
+upstream stream still uses the normal per-model progress timeout: heartbeat-only
+frames do not extend it, and the upstream connection is closed on timeout.
+
 ```bash
 curl http://localhost:5918/v1/chat/completions \
   -H "Authorization: Bearer YOUR_API_KEY" \

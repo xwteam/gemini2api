@@ -19,7 +19,7 @@ def test_temporary_wire_payload(marker, thinking):
     arguments = (f"{marker}\nHello", "gemini-pro", metadata, [("file-id", "image.png")], "gem-id")
     encoded = client._encode_payload_thinking(*arguments)[0] if thinking else client._encode_payload(*arguments)
     payload = json.loads(json.loads(encoded)[1])
-    assert payload[45] == 1
+    assert payload[45] is True
     assert "c_existing" not in str(payload[2])
     assert payload[0][0] == "\nHello"
     assert payload[0][3] == [[["file-id"], "image.png"]]
@@ -129,6 +129,84 @@ def test_openai_route_sets_temporary_payload(gem_client, monkeypatch, use_header
         "messages": [{"role": "user", "content": "Hello" if use_header else "Temporary Conversation\nHello"}],
     })
     assert response.status_code == 200
-    assert captured[0][45] == 1
+    assert captured[0][45] is True
     assert "Temporary Conversation" not in captured[0][0][0]
     assert temporary_conversation.get() is False
+
+
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("thinking", [False, True])
+@pytest.mark.parametrize("mode", ["normal", "marker", "header"])
+def test_outgoing_request_synchronizes_temporary_payload_and_model_header(monkeypatch, streaming, thinking, mode):
+    from app.core import gemini_client as gc
+
+    class RequestCaptured(Exception):
+        pass
+
+    captured = []
+
+    def capture(kwargs):
+        captured.append(kwargs)
+        raise RequestCaptured
+
+    class Transport:
+        def __init__(self, **kwargs):
+            pass
+
+        async def post(self, *args, **kwargs):
+            capture(kwargs)
+
+        def stream(self, *args, **kwargs):
+            capture(kwargs)
+
+        async def close(self):
+            pass
+
+    async def noop(*args, **kwargs):
+        pass
+
+    client = GeminiWebClient.__new__(GeminiWebClient)
+    client._healthy = True
+    client._family_model = {}
+    client._session_token = "test-token"
+    client._session_uuid = "test-session"
+    client._current_target = "chrome120"
+    client._http = Transport()
+    monkeypatch.setattr(gc, "apply_jitter", noop)
+    monkeypatch.setattr(gc, "AsyncSession", Transport)
+    monkeypatch.setattr(client, "_ensure_session_current", noop)
+    monkeypatch.setattr(client, "_clear_session_cookies", lambda: None)
+    monkeypatch.setattr(client, "_get_cookies", lambda *args: {})
+    monkeypatch.setattr(client, "_get_headers", lambda *args, **kwargs: {})
+
+    async def run():
+        token = temporary_conversation.set(mode == "header")
+        try:
+            prompt = "Temporary Conversation\nHello" if mode == "marker" else "Hello"
+            args = (prompt, "gemini-flash-lite", '["c_existing","r_existing","rc_existing"]')
+            with pytest.raises(RequestCaptured):
+                if streaming:
+                    async for _ in client.generate_stream(*args, extended_thinking=thinking):
+                        pass
+                else:
+                    await client._send_request(*args, extended_thinking=thinking)
+        finally:
+            temporary_conversation.reset(token)
+
+    asyncio.run(run())
+    assert len(captured) == 1
+    request = captured[0]
+    payload = json.loads(json.loads(request["data"]["f.req"])[1])
+    model_header = json.loads(request["headers"][gc.MODEL_HEADER_KEY])
+    if mode == "normal":
+        assert model_header[7] == 0
+        assert len(payload) <= 45 or payload[45] is None
+        assert payload[2][0] == "c_existing"
+    else:
+        # Native Gemini uses JSON booleans in BOTH places, not an integer flag
+        # in the payload paired with the normal-chat model header.
+        assert payload[45] is True
+        assert model_header[7] is True
+        assert "c_existing" not in str(payload[2])
+        assert "Temporary Conversation" not in payload[0][0]
+    assert model_header[4] == client._model_table()[client._route_model("gemini-flash-lite")]["id"]
