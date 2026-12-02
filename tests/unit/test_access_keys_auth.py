@@ -193,3 +193,27 @@ def test_panel_static_assets_stay_public(client):
     """零回归的另一半：面板自己的静态资源不走 verify_admin_key，仍然免鉴权可取。"""
     for path in ("/", "/login.html", "/app/app.js"):
         assert client.get(path).status_code == 200, path
+
+
+def test_playground_chat_uses_the_panel_key(gem_client, monkeypatch):
+    from app.config import settings
+    from app.routers.openai import gemini_client
+
+    async def fake_generate(*args, **kwargs):
+        return {"text": "hello", "images": [], "conversation_id": ""}
+
+    monkeypatch.setattr(gemini_client, "generate", fake_generate)
+    path = "/admin/playground/chat/completions"
+    body = {"model": "gemini-pro", "messages": [{"role": "user", "content": "hi"}]}
+
+    # 默认单密钥与独立管理密钥都应该能在面板里测试模型。
+    monkeypatch.setattr(settings, "admin_api_key", "")
+    assert gem_client.post(path, json=body, headers=_AUTH).status_code == 200
+    monkeypatch.setattr(settings, "admin_api_key", "panel-test-key")
+    panel = _bearer("panel-test-key")
+    response = gem_client.post(path, json=body, headers=panel)
+    assert response.status_code == 200
+    assert response.json()["choices"][0]["message"]["content"] == "hello"
+    assert gem_client.post(path, json=body).status_code == 401
+    assert gem_client.post(path, json=body, headers=_AUTH).status_code == 401
+    assert gem_client.post("/openai/v1/chat/completions", json=body, headers=panel).status_code == 401

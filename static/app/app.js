@@ -1120,7 +1120,7 @@ async function sendPlaygroundRequest() {
     };
 
     try {
-        const resp = await fetch('/openai/v1/chat/completions', {
+        const resp = await fetch('/admin/playground/chat/completions', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
