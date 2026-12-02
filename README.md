@@ -1,4 +1,4 @@
-[English version](readme_en.md)
+[English version](docs/en/README.md)
 
 <div align="center">
 

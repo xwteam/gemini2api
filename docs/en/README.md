@@ -1,3 +1,5 @@
+[Chinese version](../../README.md)
+
 <div align="center">
 
 <img src="../logo.png" width="128" height="128" alt="Gemini2API">
@@ -61,6 +63,7 @@
 
 | Date | Update |
 |------|--------|
+| 2026-12-02 | Unreleased - 🌐 **Localized login and temporary conversations**: the login page now defaults to English, remembers the selected language, and includes Vietnamese; the README documents the temporary Gemini conversation request configuration. |
 | 2026-11-25 10:52:00 | v1.6.57 - 🩹 **Fix Playground stuck loading on direct open**: Directly opening or refreshing #playground now loads models once if empty instead of staying stuck loading, avoids resetting your selection, and keeps it when the dashboard refreshes the model list. |
 | 2026-11-25 10:39:00 | v1.6.56 - ⏱️ **Real Latency & Playground Metrics**: Fixed streaming logs recording only response start (2–5ms); latency_ms now measures until stream end and adds ttft_ms, both shown on the Logs page. Playground displays thinking, TTFT, chars/s speed, and total duration, a live waiting timer, and "No thinking (fastest)". Real gemini-4-neon tests take ~8s without thinking vs. 4–110s on low (~1s body output; millisecond gateway overhead). |
 | 2026-11-24 23:17:00 | v1.6.55 - 👤 **Full Cookie Add, Label Edit & Low-Memory Guide**: Adding an account now accepts pasting full browser Cookies directly instead of adding separately and updating again, rejecting duplicate accounts or empty input. Panel account cards support inline label editing with length limits. README adds a low-memory server guide (3 accounts use ~85–105 MB RAM, <1% idle CPU, ~2 ms per request; ~256 MB should suffice, 512 MB+ recommended; tips to trim/disable usage stats). Thanks @lianjiexu08-ui (PR #12, #13, #14). |
@@ -76,7 +79,7 @@
 
 ## 🌟 Core Features
 
-> 📖 Detailed usage guide: [USAGE.md](USAGE.md)
+> 📖 Detailed usage guide: [Usage guide](USAGE.md)
 
 ### 🔌 Triple Protocol Compatibility
 
@@ -139,6 +142,20 @@ Level parameters per protocol (**no level specified → default level**; a reque
 - **Two keep-alive modes, told apart automatically**: accounts whose cookies the browser extension pushes switch to browser keep-alive and the server stops rotating them (both sides rotating the same session knock each other offline); accounts whose Google session was redirected to the login page are now reported as `expired`, so the extension can come to the rescue
 - **Reject blocks inside HTTP 200 are now recognized**: Gemini sometimes returns a reject block in the body of a 200 response (rate limit / session expired / context too long / CAPTCHA). Such requests used to surface as an "empty reply" and triggered no self-healing at all; they are now turned into an explicit error that goes through cooldown + account failover, and `BARD_ERROR_CODES` lets you attach a meaning to specific codes
 - **Multi-turn `conversation_id` resumes on the same account**: on `/v1/chat/completions`, later turns of a conversation are pinned to the account that served the previous turn and carry the full continuation metadata (`[cid, rid, rcid]`), so the upstream Gemini conversation really continues and only the newest user message is sent (previously the stored continuation had the wrong format and the account was not remembered, so every turn actually opened a new conversation). Streaming requests continue too, as long as the client sends its own `conversation_id`. If that account is unavailable (expired / removed / outside the access key's bound accounts / at capacity), the stored metadata is unusable, the previous turn was answered by the third-party fallback, or the new turn is more than a single user message (for example it carries tool results), the full history is resent as a new conversation instead — context is never silently dropped. With a Gem model, the Gem's bound account wins
+
+### 🕶 Temporary Gemini Conversations
+
+For a one-off request that should not be written to Gemini Web conversation history, add `X-Temporary-Conversation: true` to the business API request. You can also include the exact phrase `Temporary Conversation` in a user or system prompt (case-insensitive). The gateway detects and removes the marker before sending the prompt to Gemini; the marker enables temporary mode even when the header is explicitly `false`. Abbreviated or misspelled variants do not activate it.
+
+Temporary mode applies to OpenAI, Claude, native Gemini, and Responses routes when they use the Gemini Web backend, for both streaming and non-streaming requests. Every request starts a fresh temporary conversation. For multiple turns, resend the full message history and include the header or marker on every request. Temporary requests do not read, create, or overwrite saved `conversation_id` records; local request logging remains controlled by the existing logging settings. Third-party API backends keep their own conversation policies.
+
+```bash
+curl http://localhost:5918/v1/chat/completions \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "X-Temporary-Conversation: true" \
+  -d '{"model":"gemini-flash","messages":[{"role":"user","content":"Hello"}]}'
+```
 
 ### 🛡 Anti-Detection & Protocol Spoofing
 
@@ -210,7 +227,7 @@ Measured on v1.6.54 with 3 accounts after several hours of uptime: the whole ser
 
 ## ⚡ Quick Deployment
 
-> 📖 Detailed deployment guide: [DEPLOY.md](DEPLOY.md)
+> 📖 Detailed deployment guide: [Deployment guide](DEPLOY.md)
 
 > **Prerequisite**: You need a Google account with normal Gemini access.
 
@@ -458,7 +475,7 @@ response = client.chat.completions.create(
 
 ## 📡 API Endpoints
 
-> 📖 Detailed API documentation: [API.md](API.md)
+> 📖 Detailed API documentation: [API documentation](API.md)
 
 ### OpenAI Compatible (`/openai/v1`)
 
@@ -487,7 +504,7 @@ response = client.chat.completions.create(
 
 ### Admin Interface (`/admin`)
 
-> Full admin endpoints (with request/response examples) are in [API.md](API.md); the table below is the complete list.
+> Full admin endpoints (with request/response examples) are in [API documentation](API.md); the table below is the complete list.
 
 | Method | Endpoint | Function |
 |--------|----------|----------|
@@ -741,7 +758,7 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 ## ☕ Support & Contribute
 
-Find this helpful? Buy the author a coffee or join the WeChat group for support. For full details, see [SPONSORS.md](SPONSORS.md).
+Find this helpful? Buy the author a coffee or join the WeChat group for support. For full details, see [SPONSORS.md](../../SPONSORS.md).
 
 PRs and Issues welcome.
 
