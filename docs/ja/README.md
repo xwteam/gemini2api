@@ -769,9 +769,16 @@ PR と Issue を歓迎します。
 
 ## 🙏 謝辞
 
-<a href="https://github.com/xwteam/gemini2api/pulls?q=is%3Apr+is%3Aclosed">
-  <img alt="Gemini2API のコントリビューター" src="../contributors.svg" />
-</a>
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/lianjiexu08-ui"><img src="../contributors/lianjiexu08-ui.svg" width="64" height="64" alt="lianjiexu08-ui"><br><sub><b>@lianjiexu08-ui</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/12">PR #12–14</a></sub></td>
+    <td align="center"><a href="https://github.com/Cznorth"><img src="../contributors/Cznorth.svg" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
+    <td align="center"><a href="https://github.com/itachi114514"><img src="../contributors/itachi114514.svg" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
+    <td align="center"><a href="https://github.com/mkbyme"><img src="../contributors/mkbyme.svg" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
+  </tr>
+</table>
+</div>
 
 <details>
 <summary><b>クリックして謝辞の詳細を表示</b></summary>
