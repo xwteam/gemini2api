@@ -563,6 +563,23 @@ async def restart_server(confirm: bool = False):
     return {"status": "ok", "message": "Server restarting..."}
 
 
+def _version_key(v: str) -> tuple:
+    """"1.6.59" → (1, 6, 59)；每段只取开头的数字，取不到算 0。"""
+    import re as _re
+    return tuple(int(m.group()) if (m := _re.match(r"\d+", part)) else 0 for part in v.strip().split("."))
+
+
+def _is_newer(latest: str, current: str) -> bool:
+    """只有 Release 版本比正在运行的版本新才算有更新。以前用 !=：先打 tag、Release 还没发出来的
+    那几分钟，或从 main 跑的新代码，面板都会反过来提示「更新到」一个更旧的版本。"""
+    if not latest:
+        return False
+    try:
+        return _version_key(latest) > _version_key(current)
+    except Exception:
+        return latest != current
+
+
 @router.get("/check-update")
 async def check_update():
     """Check if a new version is available via GitHub Releases"""
@@ -581,7 +598,7 @@ async def check_update():
                 return {
                     "current": current,
                     "latest": latest,
-                    "has_update": latest != current and latest != "",
+                    "has_update": _is_newer(latest, current),
                     "update_url": data.get("html_url", "https://github.com/xwteam/gemini2api/releases"),
                     "release_notes": data.get("body", "")
                 }
