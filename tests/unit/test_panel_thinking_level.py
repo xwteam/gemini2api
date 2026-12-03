@@ -212,7 +212,7 @@ def test_thinking_option_labels_exist_in_every_language():
                       _SETTINGS_JS.read_text(encoding="utf-8"))
     assert len(keys) == 4
     blocks = re.split(r"^ {4}'[A-Za-z-]+': \{$", i18n, flags=re.M)[1:]
-    assert len(blocks) == 5
+    assert len(blocks) == 6
     for block in blocks:
         pg_keys = re.findall(r'data-i18n="(playground\.thinkingLevel\.[a-z]+)"',
                              _PG_HTML.read_text(encoding="utf-8"))

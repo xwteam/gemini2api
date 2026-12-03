@@ -1,6 +1,6 @@
 """面板上的保活相关文案（v1.6.44）。
 
-- 「浏览器保活」小标签与它的 title 提示：五个语言块都得有，t() 对未知键会回退成键名本身，
+- 「浏览器保活」小标签与它的 title 提示：六个语言块都得有，t() 对未知键会回退成键名本身，
   漏一个就把 'accounts.keepaliveBrowser' 这种字面量直接显示给用户。
 - 会话被打回登录页的账号现在对外报 expired（过去只有连挂 3 次才会出现）。状态徽章此前
   不认识 expired，在中文界面里直接显示英文原词、还是灰色（像「已禁用」）：要本地化、要醒目。
@@ -18,7 +18,7 @@ import pytest
 _STATIC = Path(__file__).resolve().parents[2] / "static" / "app"
 _I18N = _STATIC / "i18n.js"
 _UTILS = _STATIC / "utils.js"
-_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW")
+_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW", "vi-VN")
 
 _NODE = shutil.which("node")
 _needs_node = pytest.mark.skipif(_NODE is None, reason="node 不可用，跳过前端行为测试")
@@ -58,7 +58,7 @@ def test_new_values_are_real_translations():
             value = blocks[lang][key]
             assert value.strip() and value != key, f"{lang} 的 {key} 是空的或直接写了键名"
     # 中文简繁之外，各语言不该原样照抄简体中文
-    for lang in ("en-US", "ja-JP", "ko-KR"):
+    for lang in ("en-US", "ja-JP", "ko-KR", "vi-VN"):
         for key in NEW_KEYS:
             assert blocks[lang][key] != blocks["zh-CN"][key], f"{lang} 的 {key} 没翻译"
 

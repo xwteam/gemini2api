@@ -16,7 +16,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _SETTINGS_JS = _ROOT / "static" / "app" / "settings.js"
 _I18N_JS = _ROOT / "static" / "app" / "i18n.js"
 
-_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW")
+_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW", "vi-VN")
 
 
 def _extract_object_literal(source: str, opening: str) -> dict:
@@ -120,4 +120,4 @@ def test_all_language_blocks_share_the_same_settings_keys():
         for lang in _LANGS
         if blocks[lang] != baseline
     }
-    assert not drift, f"5 个语言块的 settings.* 键集合不一致: {drift}"
+    assert not drift, f"6 个语言块的 settings.* 键集合不一致: {drift}"

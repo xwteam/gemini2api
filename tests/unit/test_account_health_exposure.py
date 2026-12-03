@@ -31,7 +31,7 @@ from app.core.gemini_client import HTTPStatusError
 _ROOT = Path(__file__).resolve().parents[2]
 _APP_JS = _ROOT / "static" / "app" / "app.js"
 _I18N_JS = _ROOT / "static" / "app" / "i18n.js"
-_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW")
+_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW", "vi-VN")
 
 _NODE = shutil.which("node")
 _needs_node = pytest.mark.skipif(_NODE is None, reason="node 不可用，跳过前端行为测试")
@@ -321,7 +321,7 @@ def _i18n_account_keys() -> dict:
 
 
 def test_new_health_keys_exist_in_every_language():
-    # 这份名单防的是"五个语言块一起漏掉某个键"——那种情况下
+    # 这份名单防的是"六个语言块一起漏掉某个键"——那种情况下
     # test_all_language_blocks_share_the_same_account_keys 的集合比较仍然相等、照样通过，
     # 而面板会把 'accounts.emptyResponses' 这样的字面量键名直接渲染给用户看。
     # 本批新增的键一个都不能漏在名单外。

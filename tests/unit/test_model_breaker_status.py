@@ -4,7 +4,7 @@
     loadAccounts 读的是 /admin/accounts，只加在 /admin/status 上横幅永远出不来）；
   - 面板账号页顶部：任一族 open / half_open 且熔断开关开着时显示一行提示；open 显示绝对时间，
     half_open 单独一句；开关关闭时不显示；last_reason 转义；
-  - 五个语言块（zh-CN、en-US、ja-JP、ko-KR、zh-TW）新键齐全（显式名单）。
+  - 六个语言块（zh-CN、en-US、ja-JP、ko-KR、zh-TW、vi-VN）新键齐全（显式名单）。
 
 ⚠️ app.js 含 NUL 字节，必须用 read_text 读，不能 shell 出去 grep。
 """
@@ -26,7 +26,7 @@ _APP_JS = _ROOT / "static" / "app" / "app.js"
 _UTILS_JS = _ROOT / "static" / "app" / "utils.js"
 _I18N_JS = _ROOT / "static" / "app" / "i18n.js"
 _SECTION = _ROOT / "static" / "components" / "section-accounts.html"
-_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW")
+_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW", "vi-VN")
 _AUTH = {"Authorization": "Bearer sk-test-key"}
 
 _NODE = shutil.which("node")
@@ -109,7 +109,7 @@ def _i18n_blocks() -> dict:
 
 
 def test_new_breaker_keys_exist_in_every_language():
-    """显式名单：五个语言块一起漏掉某个键时，集合比较照样相等，面板会把键名原样显示给用户。"""
+    """显式名单：六个语言块一起漏掉某个键时，集合比较照样相等，面板会把键名原样显示给用户。"""
     blocks = _i18n_blocks()
     missing = {lang: [k for k in _NEW_KEYS if k not in blocks[lang]] for lang in _LANGS}
     assert not any(missing.values()), missing

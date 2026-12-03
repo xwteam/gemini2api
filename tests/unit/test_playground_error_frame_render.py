@@ -25,7 +25,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 _APP_JS = _ROOT / "static" / "app" / "app.js"
 _I18N_JS = _ROOT / "static" / "app" / "i18n.js"
 
-_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW")
+_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW", "vi-VN")
 
 _NODE = shutil.which("node")
 _needs_node = pytest.mark.skipif(_NODE is None, reason="node 不可用，跳过前端行为测试")

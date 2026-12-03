@@ -5,12 +5,12 @@ const LANGUAGES = [
     { code: 'zh-TW', label: '繁體中文', short: '繁' },
     { code: 'en-US', label: 'English', short: 'EN' },
     { code: 'ja-JP', label: '日本語', short: 'JP' },
-    { code: 'ko-KR', label: '한국어', short: 'KR' }
+    { code: 'ko-KR', label: '한국어', short: 'KR' },
+    { code: 'vi-VN', label: 'Tiếng Việt', short: 'VI' }
 ];
 
-export function initLanguageSwitcher() {
-    const headerControls = document.querySelector('.header-controls');
-    if (!headerControls) return;
+export function initLanguageSwitcher(container = document.querySelector('.header-controls')) {
+    if (!container) return;
 
     const currentLang = getCurrentLanguage();
     const current = LANGUAGES.find(l => l.code === currentLang) || LANGUAGES[0];
@@ -18,13 +18,13 @@ export function initLanguageSwitcher() {
     const switcher = document.createElement('div');
     switcher.className = 'language-switcher';
     switcher.innerHTML = `
-        <button class="language-btn" id="languageBtn" title="Switch Language">
+        <button type="button" class="language-btn" id="languageBtn" title="Switch Language">
             <i class="fas fa-globe"></i>
             <span class="current-lang">${current.short}</span>
         </button>
         <div class="language-dropdown" id="languageDropdown">
             ${LANGUAGES.map(lang => `
-                <button class="language-option ${lang.code === currentLang ? 'active' : ''}" data-lang="${lang.code}">
+                <button type="button" class="language-option ${lang.code === currentLang ? 'active' : ''}" data-lang="${lang.code}">
                     <span class="lang-label">${lang.label}</span>
                     ${lang.code === currentLang ? '<i class="fas fa-check"></i>' : ''}
                 </button>
@@ -32,11 +32,11 @@ export function initLanguageSwitcher() {
         </div>
     `;
 
-    const logoutBtn = headerControls.querySelector('#logoutBtn');
+    const logoutBtn = container.querySelector('#logoutBtn');
     if (logoutBtn) {
-        headerControls.insertBefore(switcher, logoutBtn);
+        container.insertBefore(switcher, logoutBtn);
     } else {
-        headerControls.appendChild(switcher);
+        container.appendChild(switcher);
     }
 
     bindEvents(switcher);

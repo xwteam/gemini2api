@@ -14,7 +14,7 @@ _JS = _STATIC / "app" / "access-keys.js"
 _HTML = _STATIC / "components" / "section-access-keys.html"
 _SIDEBAR = _STATIC / "components" / "sidebar.html"
 
-_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW")
+_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW", "vi-VN")
 
 
 def _keys_by_lang(prefix: str) -> dict:
@@ -52,7 +52,7 @@ def test_access_keys_keys_are_identical_in_every_language():
         lang: {"missing": sorted(baseline - blocks[lang]), "extra": sorted(blocks[lang] - baseline)}
         for lang in _LANGS if blocks[lang] != baseline
     }
-    assert not drift, f"5 个语言块的 accessKeys.* 键集合不一致: {drift}"
+    assert not drift, f"6 个语言块的 accessKeys.* 键集合不一致: {drift}"
 
 
 def test_every_referenced_key_exists_in_every_language():

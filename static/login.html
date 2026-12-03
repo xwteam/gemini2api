@@ -3,8 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>登录 - Gemini2API</title>
+    <title data-i18n="login.title">登录 - Gemini2API</title>
     <link rel="icon" type="image/png" href="components/logo.png?v=1">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         * {
             margin: 0;
@@ -42,6 +43,7 @@
         }
 
         body {
+            position: relative;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
             background: var(--bg-main);
             color: var(--text-primary);
@@ -169,6 +171,13 @@
             cursor: not-allowed;
         }
 
+        #buttonText {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.5rem;
+        }
+
         .spinner {
             width: 18px;
             height: 18px;
@@ -204,10 +213,112 @@
             75% { transform: translateX(8px); }
         }
 
-        .theme-toggle {
+        .top-controls {
             position: absolute;
             top: 1.5rem;
             right: 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            z-index: 100;
+        }
+
+        .language-switcher {
+            position: relative;
+        }
+
+        .language-btn {
+            height: 40px;
+            padding: 0 0.75rem;
+            border-radius: 10px;
+            background: var(--bg-card);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.4rem;
+            font-size: 0.875rem;
+            font-weight: 500;
+            font-family: inherit;
+            transition: all 0.2s ease;
+            box-shadow: var(--shadow-sm);
+            white-space: nowrap;
+        }
+
+        .language-btn:hover {
+            border-color: var(--primary-color);
+            color: var(--primary-color);
+            box-shadow: var(--shadow-md);
+        }
+
+        .language-btn i {
+            font-size: 14px;
+        }
+
+        .language-dropdown {
+            display: none;
+            position: absolute;
+            top: calc(100% + 6px);
+            right: 0;
+            min-width: 150px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            box-shadow: var(--shadow-lg);
+            z-index: 200;
+            overflow: hidden;
+            animation: dropdownIn 0.15s ease;
+        }
+
+        .language-dropdown.show {
+            display: block;
+        }
+
+        @keyframes dropdownIn {
+            from {
+                opacity: 0;
+                transform: translateY(-4px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .language-option {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            width: 100%;
+            padding: 0.6rem 0.9rem;
+            border: none;
+            background: transparent;
+            color: var(--text-primary);
+            font-size: 0.875rem;
+            font-family: inherit;
+            cursor: pointer;
+            transition: background-color 0.15s ease, color 0.15s ease;
+            text-align: left;
+        }
+
+        .language-option:hover {
+            background: var(--bg-main);
+            color: var(--primary-color);
+        }
+
+        .language-option.active {
+            color: var(--primary-color);
+            font-weight: 600;
+        }
+
+        .language-option .fa-check {
+            font-size: 0.75rem;
+            color: var(--primary-color);
+        }
+
+        .theme-toggle {
             width: 40px;
             height: 40px;
             border-radius: 10px;
@@ -240,6 +351,10 @@
         }
 
         @media (max-width: 480px) {
+            body {
+                padding-top: 4.5rem;
+            }
+
             .login-card {
                 padding: 2rem 1.5rem;
             }
@@ -248,35 +363,40 @@
                 font-size: 1.75rem;
             }
 
-            .theme-toggle {
+            .top-controls {
                 top: 1rem;
                 right: 1rem;
+                gap: 0.5rem;
             }
         }
     </style>
 </head>
 <body>
-    <button class="theme-toggle" id="themeToggle" aria-label="切换主题">
-        <svg class="theme-icon" id="themeIcon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
-        </svg>
-    </button>
+    <div class="top-controls">
+        <div id="languageSwitcherSlot"></div>
+        <button type="button" class="theme-toggle" id="themeToggle" aria-label="切换主题" data-i18n-aria-label="login.toggleTheme">
+            <svg class="theme-icon" id="themeIcon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+            </svg>
+        </button>
+    </div>
 
     <div class="login-container">
         <div class="login-card">
             <div class="logo-section">
                 <h1 class="logo-title">Gemini2API</h1>
-                <p class="logo-subtitle">管理控制台</p>
+                <p class="logo-subtitle" data-i18n="login.subtitle">管理控制台</p>
             </div>
 
             <form id="loginForm">
                 <div class="form-group">
-                    <label for="apiKey" class="form-label">API 密钥</label>
+                    <label for="apiKey" class="form-label" data-i18n="login.apiKey">API 密钥</label>
                     <div class="input-wrapper">
                         <input
                             type="password"
                             id="apiKey"
                             class="form-input"
+                            data-i18n-placeholder="login.placeholder"
                             placeholder="请输入您的 API 密钥"
                             autocomplete="off"
                             required
@@ -285,17 +405,25 @@
                 </div>
 
                 <button type="submit" class="login-button" id="loginButton">
-                    <span id="buttonText">登录</span>
+                    <span id="buttonText" data-i18n="login.btn">登录</span>
                 </button>
 
                 <div class="error-message" id="errorMessage"></div>
             </form>
 
-            <p class="footer-text">请使用您的 API 密钥进行身份验证</p>
+            <p class="footer-text" data-i18n="login.footer">请使用您的 API 密钥进行身份验证</p>
         </div>
     </div>
 
-    <script>
+    <script type="module">
+        import { t, initI18n, getCurrentLanguage } from './app/i18n.js';
+        import { initLanguageSwitcher } from './app/language-switcher.js';
+
+        // Initialize i18n and language switcher
+        document.documentElement.lang = getCurrentLanguage();
+        initI18n();
+        initLanguageSwitcher(document.getElementById('languageSwitcherSlot'));
+
         // Theme management
         const themeToggle = document.getElementById('themeToggle');
         const themeIcon = document.getElementById('themeIcon');
@@ -336,14 +464,14 @@
             e.preventDefault();
 
             if (remainingAttempts <= 0) {
-                showError('尝试次数已用完，请稍后再试');
+                showError(t('login.errLocked'));
                 return;
             }
 
             const apiKey = apiKeyInput.value.trim();
 
             if (!apiKey) {
-                showError('请输入 API 密钥');
+                showError(t('login.errEmpty'));
                 return;
             }
 
@@ -361,7 +489,8 @@
 
                 if (response.ok) {
                     localStorage.setItem('gemini2api_token', apiKey);
-                    buttonText.textContent = '登录成功';
+                    buttonText.setAttribute('data-i18n', 'login.success');
+                    buttonText.textContent = t('login.success');
                     remainingAttempts = MAX_ATTEMPTS;
                     setTimeout(() => {
                         window.location.href = '/index.html';
@@ -369,9 +498,9 @@
                 } else if (response.status === 401 || response.status === 403) {
                     remainingAttempts--;
                     if (remainingAttempts > 0) {
-                        showError(`密码错误。还剩 ${remainingAttempts} 次尝试机会。`);
+                        showError(t('login.errWrong').replace('{n}', remainingAttempts));
                     } else {
-                        showError('尝试次数已用完，请稍后再试。');
+                        showError(t('login.errLocked'));
                         loginButton.disabled = true;
                         setTimeout(() => {
                             remainingAttempts = MAX_ATTEMPTS;
@@ -380,11 +509,11 @@
                     }
                     setLoading(false);
                 } else {
-                    showError('登录失败，请稍后重试');
+                    showError(t('login.errFailed'));
                     setLoading(false);
                 }
             } catch (error) {
-                showError('网络错误，请检查连接');
+                showError(t('login.errNetwork'));
                 setLoading(false);
             }
         });
@@ -392,9 +521,15 @@
         function setLoading(loading) {
             loginButton.disabled = loading;
             if (loading) {
-                buttonText.innerHTML = '<span class="spinner"></span><span>登录中...</span>';
+                buttonText.removeAttribute('data-i18n');
+                buttonText.innerHTML = '<span class="spinner"></span>';
+                const label = document.createElement('span');
+                label.setAttribute('data-i18n', 'login.loggingIn');
+                label.textContent = t('login.loggingIn');
+                buttonText.appendChild(label);
             } else {
-                buttonText.textContent = '登录';
+                buttonText.setAttribute('data-i18n', 'login.btn');
+                buttonText.textContent = t('login.btn');
             }
         }
 

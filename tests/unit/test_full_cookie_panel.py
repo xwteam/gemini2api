@@ -1,7 +1,7 @@
 """面板「更新 Cookie」能粘贴整段 Cookie（v1.6.53 规格 A2）的静态守卫。
 
 谷歌 11-20 改版后只有 PSID / PSIDTS 只能以访客身份打开 Gemini：弹窗要能收整段 `Cookie:` 请求头，
-以 cookie_header 字段交给 PUT /admin/accounts/{id}/cookies，文案五种语言都要有。t() 对未知键回退
+以 cookie_header 字段交给 PUT /admin/accounts/{id}/cookies，文案六种语言都要有。t() 对未知键回退
 成键名本身，漏一个键面板上就直接显示 "accounts.fullCookieHint" 这种字符串。
 """
 
@@ -13,7 +13,7 @@ _I18N = _STATIC / "app" / "i18n.js"
 _APP = _STATIC / "app" / "app.js"
 _HTML = _STATIC / "components" / "section-accounts.html"
 
-_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW")
+_LANGS = ("zh-CN", "en-US", "ja-JP", "ko-KR", "zh-TW", "vi-VN")
 _NEW_KEYS = {
     "accounts.fullCookieLabel",
     "accounts.fullCookiePlaceholder",
