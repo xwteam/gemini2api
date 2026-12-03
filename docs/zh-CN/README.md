@@ -528,6 +528,7 @@ response = client.chat.completions.create(
 | DELETE | `/model-mapping/{alias}` | 删除模型映射 |
 | GET | `/web-chats` | 列出账号在 Gemini 网页端堆积的会话（只读） |
 | POST | `/cleanup-web-chats` | 手动触发清理超期网页会话（后台异步执行） |
+| POST | `/playground/chat/completions` | 模型测试页使用的对话接口：管理密钥鉴权，请求和响应格式与 `/v1/chat/completions` 相同 |
 
 > 访问密钥的 6 个 `/admin/access-keys` 端点见下文 [🔑 访问密钥](#-访问密钥)。
 
@@ -708,6 +709,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 8. **谷歌的失败套话**：谷歌侧故障时 Gemini 有时会秒回一句固定的 `I seem to be encountering an error. Can I try something else for you?` 代替回答。整段回答恰好是这句（或 `GEMINI_FAILURE_REPLIES` 里追加的某句）时按上游失败处理——换号重试、`/v1/chat/completions` 可走兜底、否则回 502 `api_error`——不会当成正常回答返回，也不会写进会话记录；流式请求会先扣住还可能长成这句的开头，确认不是才放出去（回答开头最多晚几个字）。 v1.6.47 起，谷歌的「语言模型」类拒答套话（如 `我只是一个语言模型，无法提供这方面的帮助。`、`I'm just a language model, so I can't help you with that.`）同样内置识别、同样换号 / 兜底 / 502，但不计入模型熔断（它也可能是某个问题每次都会触发的真拒答）。
 
+9. 🔒 **公网部署安全**：v1.6.58 修复了一个可绕过 API 密钥的安全问题，请尽快升级。建议把服务放在反向代理（Caddy、Nginx 等）之后，并把 `docker-compose.yml` 的端口改成 `"127.0.0.1:5918:5918"`，只让本机的反向代理访问，不要把服务端口直接暴露到公网。
+
 ---
 
 ## 🗺 开发路线
@@ -754,6 +757,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 特别感谢 [@Cznorth](https://github.com/Cznorth) 在 [PR #16](https://github.com/xwteam/gemini2api/pull/16) 里第一时间指出：谷歌 2026-11-20 改版后，Google 登录页里也带着 `SNlM0e`，服务会把它误当成有效会话、实际以未登录访客身份运行。这个判断已经合入 [v1.6.53](https://github.com/xwteam/gemini2api/releases/tag/v1.6.53)，同一版还补上了整套 Cookie 登录与浏览器插件 1.4.0。
 
 同时感谢 [@lianjiexu08-ui](https://github.com/lianjiexu08-ui) 提交的 [PR #12](https://github.com/xwteam/gemini2api/pull/12)、[#13](https://github.com/xwteam/gemini2api/pull/13)、[#14](https://github.com/xwteam/gemini2api/pull/14)：#12 指出了面板添加的账号在容器重建后会丢失的问题（自 v1.6.49 起账号已默认持久化保存至 `data/`），#13 在线编辑账号标签与 #14 添加账号时直接粘贴整段 Cookie 的思路已在 v1.6.55 实现。
+
+感谢 [@itachi114514](https://github.com/itachi114514) 在 [PR #17](https://github.com/xwteam/gemini2api/pull/17) 里修复了单独设置管理密钥（`ADMIN_API_KEY`）时模型测试页返回 401 的问题。该提交已直接合入，并随 [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58) 发布。
 
 ---
 

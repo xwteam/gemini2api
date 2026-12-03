@@ -379,6 +379,13 @@ environment:
   - TZ=America/New_York  # Change to your timezone
 ```
 
+> 🔒 **Public Deployment Security:** v1.6.58 fixes a security issue that allowed bypassing API key authentication — please upgrade as soon as possible. We recommend placing the service behind a reverse proxy (Caddy, Nginx, etc.) and changing the port mapping in `docker-compose.yml` to `"127.0.0.1:5918:5918"` so only the local reverse proxy can reach it, rather than exposing the service port directly to the public internet.
+
+```yaml
+ports:
+  - "127.0.0.1:5918:5918"
+```
+
 ## Next Steps
 
 - Read [USAGE.md](USAGE.md) to learn about the web panel and client integration

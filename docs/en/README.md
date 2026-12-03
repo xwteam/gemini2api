@@ -530,6 +530,7 @@ response = client.chat.completions.create(
 | DELETE | `/model-mapping/{alias}` | Delete model mapping |
 | GET | `/web-chats` | List sessions accumulated on the Gemini web side per account (read-only) |
 | POST | `/cleanup-web-chats` | Manually trigger cleanup of expired web sessions (runs asynchronously in background) |
+| POST | `/playground/chat/completions` | Chat endpoint used by the Playground: authenticated with the admin key, same request and response format as `/v1/chat/completions` |
 
 > The six `/admin/access-keys` endpoints are documented under [🔑 Access Keys](#-access-keys) below.
 
@@ -713,6 +714,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 8. **Google's generic failure sentence**: during an outage Gemini sometimes answers within a second with the fixed sentence `I seem to be encountering an error. Can I try something else for you?` instead of an answer. When the whole answer is exactly that sentence (or one added via `GEMINI_FAILURE_REPLIES`), it is handled as an upstream failure (another account is tried, `/v1/chat/completions` may use the fallback, otherwise 502 `api_error`) and it is never returned as a normal answer or saved into the conversation record. Streaming requests hold back an opening that could still grow into that sentence and release it as soon as it diverges (the first few words of an answer may arrive a moment later). Since v1.6.47, Gemini's canned "language model" refusals (e.g. `I'm just a language model, so I can't help you with that.` or the Chinese `我只是一个语言模型，无法提供这方面的帮助。`) are recognised built-in and handled the same way (another account / fallback / 502), but they do not count toward the model circuit breaker, because one particular question can trigger such a refusal every time.
 
+9. 🔒 **Public Deployment Security**: v1.6.58 fixes a security issue that could allow bypassing API key authentication — please upgrade as soon as possible. It is recommended to place the service behind a reverse proxy (such as Caddy or Nginx) and bind the port in `docker-compose.yml` to `"127.0.0.1:5918:5918"` so that only the local reverse proxy can reach it, rather than exposing the service port directly to the public internet.
+
 ---
 
 ## 🗺 Roadmap
@@ -759,6 +762,8 @@ Thanks to everyone who submitted bug reports, logs, compatibility feedback, and 
 Special thanks to [@Cznorth](https://github.com/Cznorth) for [PR #16](https://github.com/xwteam/gemini2api/pull/16), which was the first to point out that after Google's 2026-11-20 change the Google sign-in page also carries an `SNlM0e`, so the service mistook it for a valid session and actually ran as a logged-out guest. This check is part of [v1.6.53](https://github.com/xwteam/gemini2api/releases/tag/v1.6.53), which also adds full-cookie sign-in and browser plugin 1.4.0.
 
 Thanks also to [@lianjiexu08-ui](https://github.com/lianjiexu08-ui) for [PR #12](https://github.com/xwteam/gemini2api/pull/12), [#13](https://github.com/xwteam/gemini2api/pull/13), and [#14](https://github.com/xwteam/gemini2api/pull/14): #12 pointed out that accounts added through the panel were lost after container rebuilds (accounts have been stored under `data/` by default since v1.6.49), and the ideas from #13 (online label editing) and #14 (pasting the full Cookie header when adding an account) have been implemented in v1.6.55.
+
+Thanks to [@itachi114514](https://github.com/itachi114514) for [PR #17](https://github.com/xwteam/gemini2api/pull/17), which fixed the issue where the Playground returned 401 when a separate admin key (`ADMIN_API_KEY`) was configured. This commit was merged directly and released in [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58).
 
 ---
 

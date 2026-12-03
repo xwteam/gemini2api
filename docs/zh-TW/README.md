@@ -531,6 +531,7 @@ response = client.chat.completions.create(
 | DELETE | `/model-mapping/{alias}` | 刪除模型映射 |
 | GET | `/web-chats` | 列出帳號在 Gemini 網頁端堆積的會話（唯讀） |
 | POST | `/cleanup-web-chats` | 手動觸發清理超期網頁會話（後台非同步執行） |
+| POST | `/playground/chat/completions` | 模型測試頁使用的對話介面：管理金鑰鑑權，請求與回應格式與 `/v1/chat/completions` 相同 |
 
 > 存取金鑰的 6 個 `/admin/access-keys` 端點見下文 [🔑 存取金鑰](#-存取金鑰)。
 
@@ -711,6 +712,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 8. **谷歌的失敗套話**：谷歌端故障時 Gemini 有時會秒回一句固定的 `I seem to be encountering an error. Can I try something else for you?` 代替回答。整段回答恰好是這句（或 `GEMINI_FAILURE_REPLIES` 裡追加的某句）時按上游失敗處理——換帳號重試、`/v1/chat/completions` 可走兜底、否則回 502 `api_error`——不會當成正常回答回傳，也不會寫進對話紀錄；流式請求會先扣住還可能長成這句的開頭，確認不是才放出去（回答開頭最多晚幾個字）。 v1.6.47 起，谷歌的「語言模型」類拒答套話（如 `我只是一个语言模型，无法提供这方面的帮助。`、`I'm just a language model, so I can't help you with that.`）同樣內建識別、同樣換帳號 / 兜底 / 502，但不計入模型熔斷（它也可能是某個問題每次都會觸發的真拒答）。
 
+9. 🔒 **公網部署安全**：v1.6.58 修復了一個可繞過 API 金鑰的安全問題，請儘快升級。建議將服務放在反向代理（Caddy、Nginx 等）之後，並將 `docker-compose.yml` 的連接埠改為 `"127.0.0.1:5918:5918"`，只讓本機的反向代理存取，不要將服務連接埠直接暴露到公網。
+
 ---
 
 ## 🗺 開發路線
@@ -757,6 +760,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 特別感謝 [@Cznorth](https://github.com/Cznorth) 在 [PR #16](https://github.com/xwteam/gemini2api/pull/16) 裡第一時間指出：谷歌 2026-11-20 改版後，Google 登入頁裡也帶著 `SNlM0e`，服務會把它誤當成有效工作階段、實際以未登入訪客身分執行。這個判斷已經併入 [v1.6.53](https://github.com/xwteam/gemini2api/releases/tag/v1.6.53)，同一版還補上了整套 Cookie 登入與瀏覽器擴充功能 1.4.0。
 
 同時感謝 [@lianjiexu08-ui](https://github.com/lianjiexu08-ui) 提交的 [PR #12](https://github.com/xwteam/gemini2api/pull/12)、[#13](https://github.com/xwteam/gemini2api/pull/13)、[#14](https://github.com/xwteam/gemini2api/pull/14)：#12 指出了面板新增的帳號在容器重建後會遺失的問題（自 v1.6.49 起帳號已預設持久化儲存至 `data/`），#13 線上編輯帳號標籤與 #14 新增帳號時直接貼上整段 Cookie 的思路已在 v1.6.55 實現。
+
+感謝 [@itachi114514](https://github.com/itachi114514) 在 [PR #17](https://github.com/xwteam/gemini2api/pull/17) 裡修復了單獨設定管理金鑰（`ADMIN_API_KEY`）時模型測試頁傳回 401 的問題。此提交已直接併入，並隨 [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58) 發布。
 
 ---
 

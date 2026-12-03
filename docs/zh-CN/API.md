@@ -1696,6 +1696,27 @@ curl -X POST http://localhost:5918/admin/access-keys/1/reset-usage \
 
 > **计数口径**：每个业务请求在鉴权入口原子 +1，单调不减、不退还（上游报错也算）。**`GET /v1/models` 同样计数**——有些客户端每轮对话前都会列一次模型，等于一轮消耗 2 次，设 `request_limit` 时要留余量。
 
+### POST /admin/playground/chat/completions
+
+管理面板「模型测试」页专用的对话测试接口（v1.6.58 新增）。
+
+- **鉴权**：使用管理密钥——设置了 `ADMIN_API_KEY` 时使用 `ADMIN_API_KEY`，未单独设置时回退使用 `API_KEY`（访问密钥无法访问 `/admin/*`）。
+- **请求体与响应**：请求体参数和响应格式（含 `stream: true` 时的流式 SSE 响应）与 [`POST /openai/v1/chat/completions`](#post-openaiv1chatcompletions)（即 `/v1/chat/completions`）完全相同，详见该节说明。
+- **用途**：供管理面板的「模型测试」页使用，修复了单独设置 `ADMIN_API_KEY` 时测试页发消息返回 401 的问题。外部客户端仍应使用 `/v1/chat/completions`（或 `/openai/v1/chat/completions`）和业务密钥。
+
+**请求**：
+```bash
+curl -X POST http://localhost:5918/admin/playground/chat/completions \
+  -H "Authorization: Bearer YOUR_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-flash",
+    "messages": [
+      {"role": "user", "content": "你好"}
+    ]
+  }'
+```
+
 ## 系统 API
 
 ### GET /health

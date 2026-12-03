@@ -1538,6 +1538,28 @@ curl -X POST http://localhost:5918/admin/access-keys/1/reset-usage \
 
 > **집계 방식**: 모든 업무 요청은 인증 입구에서 원자적으로 증가하며, 단조 증가하고 환불되지 않습니다 (업스트림 오류도 집계됨). **`GET /v1/models`도 집계 대상입니다** —— 일부 클라이언트는 대화마다 모델 목록을 조회하므로 한 번의 대화에 2회 소비합니다. `request_limit`을 설정할 때 여유를 두세요.
 
+### POST /admin/playground/chat/completions
+
+관리 패널의 "모델 테스트" 페이지 전용 대화 테스트 엔드포인트입니다(v1.6.58 추가).
+
+- **인증**: 관리 키를 사용합니다. `ADMIN_API_KEY`를 설정한 경우 `ADMIN_API_KEY`를, 따로 설정하지 않은 경우 `API_KEY`를 사용합니다(액세스 키는 `/admin/*`에 접근 불가).
+- **요청 및 응답**: 요청 본문과 응답 형식(`stream: true`일 때의 스트리밍 SSE 포함)은 [`POST /openai/v1/chat/completions`](#post-openaiv1chatcompletions)(`/v1/chat/completions`)과 완전히 동일합니다. 자세한 내용은 해당 섹션을 참고하세요.
+- **용도**: 관리 패널의 "모델 테스트" 페이지에서 사용합니다(`ADMIN_API_KEY`를 별도로 설정했을 때 테스트 페이지에서 메시지를 보내면 401이 반환되던 문제를 수정). 외부 클라이언트는 계속 `/v1/chat/completions`(또는 `/openai/v1/chat/completions`)과 업무 키를 사용해야 합니다.
+
+**요청**:
+
+```bash
+curl -X POST http://localhost:5918/admin/playground/chat/completions \
+  -H "Authorization: Bearer YOUR_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-flash",
+    "messages": [
+      {"role": "user", "content": "안녕하세요"}
+    ]
+  }'
+```
+
 ### GET /health
 
 헬스 체크 (Docker 프로브 호환)

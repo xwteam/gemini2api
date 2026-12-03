@@ -411,6 +411,8 @@ print(msg.content[0].text)
 
 전체 관리 인터페이스 목록은 메인 README 또는 [API.md](API.md)를 참조하십시오.
 
+> 모델 테스트 페이지가 사용하는 대화 엔드포인트는 `POST /admin/playground/chat/completions`입니다(관리 키로 인증하며 요청 및 응답 형식은 `/v1/chat/completions`와 동일).
+
 > 액세스 키의 `/admin/access-keys` 엔드포인트 6개는 아래 [🔑 액세스 키](#-액세스-키)에 정리되어 있습니다.
 
 ---
@@ -592,6 +594,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 8. **Google의 실패 상투문**: 장애 중인 Gemini는 답변 대신 고정된 `I seem to be encountering an error. Can I try something else for you?`를 즉시 반환할 때가 있습니다. 답변 전체가 정확히 이 문장(또는 `GEMINI_FAILURE_REPLIES`로 추가한 문장)이면 업스트림 실패로 처리하며(다른 계정으로 재시도하고, `/v1/chat/completions`는 폴백을 쓸 수 있으며, 그렇지 않으면 502 `api_error`) 정상 답변으로 반환하거나 대화 기록에 저장하지 않습니다. 스트리밍 요청은 아직 이 문장이 될 수 있는 첫 부분을 잠시 보류했다가 다르다고 판명되는 즉시 내보냅니다(답변 첫 몇 단어가 조금 늦게 도착할 수 있음). v1.6.47부터 Gemini의 '언어 모델' 계열 정형 거절 문구(예: `I'm just a language model, so I can't help you with that.`, 중국어 `我只是一个语言模型，无法提供这方面的帮助。`)도 내장으로 인식해 같은 방식(다른 계정 / 폴백 / 502)으로 처리하지만, 모델 서킷 브레이커에는 집계하지 않습니다(특정 질문에서 매번 나오는 진짜 거절일 수 있기 때문).
 
+9. 🔒 **공용 네트워크 배포 보안**: v1.6.58에서 API 키 인증을 우회할 수 있는 보안 문제를 수정했습니다. 가능한 한 빨리 업그레이드하시기 바랍니다. 서비스는 리버스 프록시(Caddy, Nginx 등) 뒤에 배치하고 `docker-compose.yml`의 포트를 `"127.0.0.1:5918:5918"`로 변경하여 로컬 리버스 프록시만 접근할 수 있도록 하며, 서비스 포트를 공용 인터넷에 직접 노출하지 않는 것을 권장합니다.
+
 ---
 
 ## 🗺 로드맵
@@ -641,6 +645,8 @@ PR과 Issue를 환영합니다.
 [@Cznorth](https://github.com/Cznorth) 님께 특별히 감사드립니다. [PR #16](https://github.com/xwteam/gemini2api/pull/16)에서 Google의 2026-11-20 변경 이후 로그인 페이지에도 `SNlM0e`가 들어 있어, 서비스가 이를 유효한 세션으로 오인하고 실제로는 로그인하지 않은 게스트로 동작하고 있었다는 점을 가장 먼저 짚어 주셨습니다. 이 판정은 [v1.6.53](https://github.com/xwteam/gemini2api/releases/tag/v1.6.53)에 반영했고, 같은 버전에서 전체 쿠키 로그인과 브라우저 확장 1.4.0도 추가했습니다.
 
 또한 [@lianjiexu08-ui](https://github.com/lianjiexu08-ui) 님의 [PR #12](https://github.com/xwteam/gemini2api/pull/12), [#13](https://github.com/xwteam/gemini2api/pull/13), [#14](https://github.com/xwteam/gemini2api/pull/14)에도 감사드립니다. #12에서는 패널로 추가한 계정이 컨테이너 재빌드 후 사라지는 문제를 짚어 주셨고(v1.6.49부터 계정은 기본적으로 `data/`에 저장됩니다), #13의 온라인 라벨 편집과 #14의 계정 추가 시 전체 Cookie 헤더 붙여넣기 아이디어는 v1.6.55에 구현했습니다.
+
+아울러 [@itachi114514](https://github.com/itachi114514) 님의 [PR #17](https://github.com/xwteam/gemini2api/pull/17)에도 감사드립니다. 관리 키(`ADMIN_API_KEY`)를 별도로 설정했을 때 모델 테스트 페이지에서 401이 반환되는 문제를 수정해 주셨습니다. 이 커밋은 그대로 병합되어 [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58)으로 릴리스되었습니다.
 
 ---
 

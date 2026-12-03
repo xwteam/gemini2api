@@ -1690,6 +1690,27 @@ curl -X POST http://localhost:5918/admin/access-keys/1/reset-usage \
 
 > **How counting works:** every business request increments the counter atomically at the auth entry point; it is monotonic and never refunded (an upstream error still counts). **`GET /v1/models` counts too** — some clients list the models before every turn, which means two counts per round, so leave headroom when setting `request_limit`.
 
+### POST /admin/playground/chat/completions
+
+Chat completion endpoint dedicated to the admin panel's Model Test page (added in v1.6.58).
+
+- **Authentication:** Admin key — uses `ADMIN_API_KEY` when set, otherwise falls back to `API_KEY` (access keys cannot reach `/admin/*`).
+- **Request & Response:** The request body and response format (including streaming SSE when `stream: true`) are identical to [`POST /openai/v1/chat/completions`](#post-openaiv1chatcompletions) (also at `/v1/chat/completions`); see that section for all fields and response shapes.
+- **Purpose:** Used by the admin panel's Model Test page (fixes the 401 error when sending messages from the Model Test page while a separate `ADMIN_API_KEY` is configured). External clients should continue to use `/v1/chat/completions` (or `/openai/v1/chat/completions`) with a business key.
+
+**Request:**
+```bash
+curl -X POST http://localhost:5918/admin/playground/chat/completions \
+  -H "Authorization: Bearer YOUR_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-flash",
+    "messages": [
+      {"role": "user", "content": "Hello"}
+    ]
+  }'
+```
+
 ## System Endpoints
 
 ### GET /health

@@ -1404,6 +1404,27 @@ curl -X POST http://localhost:5918/admin/access-keys/1/reset-usage \
 
 > **計數口徑**：每個業務請求在認證入口原子 +1，單調不減、不退還（上游報錯也算）。**`GET /v1/models` 同樣計數** —— 有些用戶端每輪對話前都會列一次模型，等於一輪消耗 2 次，設定 `request_limit` 時要留餘量。
 
+### POST /admin/playground/chat/completions
+
+管理面板「模型測試」頁專用的對話測試介面（v1.6.58 新增）。
+
+- **認證：** 使用管理金鑰——單獨設定了 `ADMIN_API_KEY` 時使用 `ADMIN_API_KEY`，否則回退使用 `API_KEY`（存取金鑰無法存取 `/admin/*`）。
+- **請求體與回應：** 請求體參數與回應格式（含 `stream: true` 時的串流 SSE 回應）與 [`POST /chat/completions`](#post-chatcompletions)（即 `/v1/chat/completions`）完全相同，詳見該節說明。
+- **用途：** 供管理面板的「模型測試」頁使用，修復單獨設定 `ADMIN_API_KEY` 時測試頁發送訊息回傳 401 的問題。外部用戶端仍應使用 `/v1/chat/completions`（或 `/openai/v1/chat/completions`）與業務金鑰。
+
+**請求：**
+```bash
+curl -X POST http://localhost:5918/admin/playground/chat/completions \
+  -H "Authorization: Bearer YOUR_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-flash",
+    "messages": [
+      {"role": "user", "content": "你好"}
+    ]
+  }'
+```
+
 ## 系統 API
 
 ### GET /health

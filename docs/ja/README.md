@@ -528,6 +528,7 @@ response = client.chat.completions.create(
 | DELETE | `/model-mapping/{alias}` | モデルマッピングを削除 |
 | GET | `/web-chats` | アカウントが Gemini ウェブ側に蓄積したセッションを一覧（読み取り専用） |
 | POST | `/cleanup-web-chats` | 期限超過のウェブセッションのクリーンアップを手動トリガー（バックグラウンドで非同期実行） |
+| POST | `/playground/chat/completions` | モデルテストページ用のチャットエンドポイント：管理キーで認証し、リクエストとレスポンスの形式は `/v1/chat/completions` と同じ |
 
 > アクセスキーの 6 つの `/admin/access-keys` エンドポイントは下記 [🔑 アクセスキー](#-アクセスキー) に記載しています。
 
@@ -710,6 +711,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 8. **Google の失敗の定型文**：障害中の Gemini は回答の代わりに、固定の `I seem to be encountering an error. Can I try something else for you?` を即答することがあります。回答全体がちょうどこの文（または `GEMINI_FAILURE_REPLIES` で追加した文）であれば上流の失敗として扱い（別のアカウントで再試行し、`/v1/chat/completions` はフォールバックを使える場合があり、それ以外は 502 `api_error`）、通常の回答として返したり会話記録に保存したりはしません。ストリーミングでは、まだこの文になり得る冒頭を一時的に保留し、違うと分かった時点ですぐに送り出します（回答の冒頭が数語ぶん遅れることがあります）。 v1.6.47 から、Gemini の「言語モデル」系の定型拒否文（例：`I'm just a language model, so I can't help you with that.`、中国語の `我只是一个语言模型，无法提供这方面的帮助。`）も組み込みで識別し、同じく別アカウント／フォールバック／502 で扱いますが、モデル単位のサーキットブレーカーには数えません（特定の質問で毎回出る本物の拒否である可能性があるため）。
 
+9. 🔒 **公開デプロイのセキュリティ**：v1.6.58 で API キー認証をバイパスできてしまうセキュリティ問題を修正しました。できるだけ早くアップグレードしてください。サービスはリバースプロキシ（Caddy、Nginx など）の背後に配置し、`docker-compose.yml` のポートを `"127.0.0.1:5918:5918"` に変更してローカルのリバースプロキシからのみアクセスできるようにし、サービスポートをインターネットに直接公開しないことを推奨します。
+
 ---
 
 ## 🗺 ロードマップ
@@ -756,6 +759,8 @@ PR と Issue を歓迎します。
 [@Cznorth](https://github.com/Cznorth) さんに特に感謝します。[PR #16](https://github.com/xwteam/gemini2api/pull/16) で、Google の 2026-11-20 の変更後はログイン画面にも `SNlM0e` が含まれ、サービスがそれを有効なセッションと誤認して実際には未ログインのゲストとして動いていたことを、いち早く指摘してくれました。この判定は [v1.6.53](https://github.com/xwteam/gemini2api/releases/tag/v1.6.53) に取り込み、同じ版で Cookie 一式によるログインとブラウザ拡張 1.4.0 も追加しています。
 
 また、[@lianjiexu08-ui](https://github.com/lianjiexu08-ui) さんによる [PR #12](https://github.com/xwteam/gemini2api/pull/12)、[#13](https://github.com/xwteam/gemini2api/pull/13)、[#14](https://github.com/xwteam/gemini2api/pull/14) にも感謝します。#12 ではパネルから追加したアカウントがコンテナ再構築後に失われる点が指摘され（v1.6.49 以降アカウントは既定で `data/` に保存されています）、#13 のアカウントラベルのオンライン編集と #14 のアカウント追加時に Cookie ヘッダー全体を直接貼り付けるアイデアを v1.6.55 で実装しました。
+
+さらに、[@itachi114514](https://github.com/itachi114514) さんによる [PR #17](https://github.com/xwteam/gemini2api/pull/17) にも感謝します。管理キー（`ADMIN_API_KEY`）を個別に設定している場合にモデルテストページで 401 が返る問題を修正してくれました。このコミットはそのままマージされ、[v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58) としてリリースされています。
 
 ---
 

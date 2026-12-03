@@ -1563,6 +1563,27 @@ curl -X POST http://localhost:5918/admin/access-keys/1/reset-usage \
 
 > **カウントの考え方**：業務リクエストは認証入口でアトミックに加算され、単調増加で払い戻しはありません（上流がエラーでもカウントされます）。**`GET /v1/models` もカウント対象です** —— クライアントによっては対話のたびにモデル一覧を取得するため 1 ラウンドで 2 回消費します。`request_limit` を設定する際は余裕を持たせてください。
 
+### POST /admin/playground/chat/completions
+
+管理パネルの「モデルテスト」ページ専用のチャットテスト用エンドポイントです（v1.6.58 で追加）。
+
+- **認証:** 管理キーを使用します。`ADMIN_API_KEY` を設定している場合は `ADMIN_API_KEY`、未設定の場合は `API_KEY` を使用します（アクセスキーは `/admin/*` に到達できません）。
+- **リクエストとレスポンス:** リクエスト本文およびレスポンス形式（`stream: true` 時のストリーミング SSE を含む）は [`POST /openai/v1/chat/completions`](#post-openaiv1chatcompletions)（`/v1/chat/completions`）と完全に同一です。詳細は該当セクションを参照してください。
+- **用途:** 管理パネルの「モデルテスト」ページから利用するためのエンドポイントです（`ADMIN_API_KEY` を別途設定した環境でモデルテストページから送信すると 401 が返る問題を修正）。外部クライアントは引き続き `/v1/chat/completions`（または `/openai/v1/chat/completions`）と業務キーを使用してください。
+
+**リクエスト:**
+```bash
+curl -X POST http://localhost:5918/admin/playground/chat/completions \
+  -H "Authorization: Bearer YOUR_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gemini-flash",
+    "messages": [
+      {"role": "user", "content": "こんにちは"}
+    ]
+  }'
+```
+
 ## エラーコード
 
 API エラーは以下のコードで返されます。
