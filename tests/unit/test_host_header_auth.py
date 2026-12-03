@@ -176,3 +176,18 @@ def test_json_body_without_json_content_type_is_still_accepted(gem_client, monke
     r = gem_client.post("/v1/chat/completions", content=json.dumps(_CHAT).encode(), headers=headers)
     assert r.status_code == 200, (content_type, r.status_code, r.text[:200])
     assert r.json()["choices"][0]["message"]["content"] == "hello"
+
+
+@pytest.mark.parametrize("root_path", ["/g2a", "/admin/g2a", "/images/g2a", "/app/g2a"])
+def test_sub_path_deployment_keeps_the_same_rules(gem_client, app_main, no_upstream, root_path):
+    """子路径部署（uvicorn --root-path）时 scope["path"] 带着前缀；鉴权要和路由一样先去掉它。
+    以前前缀恰好以 /admin/ 开头时，所有业务接口都不用密钥。"""
+    from fastapi.testclient import TestClient
+
+    c = TestClient(app_main.app, root_path=root_path)
+    assert c.post(f"{root_path}/v1/chat/completions", json=_CHAT).status_code == 401
+    assert c.get(f"{root_path}/v1/models").status_code == 401
+    assert c.get(f"{root_path}/v1/models", headers=_AUTH).status_code == 200
+    for page in ("/login.html", "/health", "/app/app.js"):
+        assert c.get(f"{root_path}{page}").status_code == 200, page
+    assert c.get(f"{root_path}/admin/status").status_code == 401

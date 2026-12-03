@@ -22,14 +22,25 @@ ADMIN_PATH_PREFIX = "/admin"
 API_PATH_PREFIXES = ("/openai/", "/claude/", "/gemini/", "/v1/", "/v1beta/")
 
 
-def _routed_path(request: Request) -> str:
+def routed_path(request: Request) -> str:
     """路由实际匹配用的路径。鉴权只认它，不认 request.url.path。
 
     request.url 是拿 Host 头拼出来再解析的。starlette < 1.0.1 不校验 Host（CVE-2026-48710），
     特制的 Host（如 ``x/admin?``）能把 request.url.path 变成 /admin，而路由仍按
     scope["path"] 走业务接口 —— 不带密钥就能调用。scope["path"] 只来自请求行，Host 头改不了它。
     """
-    return request.scope.get("path") or ""
+    scope = request.scope
+    path = scope.get("path") or ""
+    root_path = scope.get("root_path") or ""
+    # 子路径部署（uvicorn --root-path / UVICORN_ROOT_PATH）时 uvicorn 把前缀拼进 scope["path"]，
+    # 路由匹配前会先去掉它；这里用同一条规则（starlette._utils.get_route_path），否则前缀恰好是
+    # /admin/... 时业务接口会被当成管理路由放行。
+    if root_path and path.startswith(root_path):
+        if path == root_path:
+            return ""
+        if path[len(root_path)] == "/":
+            return path[len(root_path):]
+    return path
 
 
 def _is_public_path(path: str) -> bool:
@@ -113,7 +124,7 @@ def _access_key_error(state: str) -> HTTPException:
 
 async def verify_api_key(request: Request):
     """业务 API 全局鉴权。管理类路径(/admin/*)交由 verify_admin_key 校验，此处放行避免双重校验。"""
-    path = _routed_path(request)
+    path = routed_path(request)
 
     # 公开页面和静态资源只有读请求；写请求（POST 等）一律不走这条放行。
     if request.method in ("GET", "HEAD") and _is_public_path(path):
