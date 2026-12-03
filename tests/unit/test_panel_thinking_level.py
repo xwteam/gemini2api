@@ -101,7 +101,7 @@ def _send_harness() -> str:
 def test_the_selected_level_is_sent_as_reasoning_effort(tmp_path, level):
     sent = _node(tmp_path, _send_harness(), {"model": "gemini-pro", "level": level})
     assert len(sent) == 1
-    assert sent[0]["url"] == "/openai/v1/chat/completions"
+    assert sent[0]["url"] == "/admin/playground/chat/completions"
     assert sent[0]["body"]["reasoning_effort"] == level
     assert sent[0]["body"]["model"] == "gemini-pro"
     assert sent[0]["body"]["stream"] is True

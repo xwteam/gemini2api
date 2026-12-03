@@ -250,6 +250,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
     return await request_validation_exception_handler(request, exc)
 
 
+PLAYGROUND_CHAT_PATH = "/admin/playground/chat/completions"
 SKIP_LOG_PREFIXES = ("/static/", "/favicon.ico", "/admin/logs")
 
 import re as _re
@@ -383,7 +384,7 @@ async def log_capture_middleware(request: Request, call_next):
     if any(path.startswith(p) for p in SKIP_LOG_PREFIXES):
         return await call_next(request)
 
-    is_api = path.startswith(("/openai/", "/claude/", "/gemini/", "/v1/", "/v1beta/"))
+    is_api = path == PLAYGROUND_CHAT_PATH or path.startswith(("/openai/", "/claude/", "/gemini/", "/v1/", "/v1beta/"))
 
     # 提前读取 JSON 请求体并缓存，让下方日志可记录 model/stream（修复 #34）。
     # 此前 _body_cache 从未被赋值，model/stream 恒为 None，日志缺失关键字段。
@@ -500,6 +501,12 @@ app.include_router(research.router)
 # 管理类路由（/admin/*）改由 verify_admin_key 鉴权（VULN-001 权限分离）。
 # 默认 admin_api_key 为空 → 回退 api_key，单 key 仍可用全部管理功能，零回归。
 _admin_deps = [Depends(verify_admin_key)]
+app.add_api_route(
+    PLAYGROUND_CHAT_PATH,
+    openai.chat_completions,
+    methods=["POST"],
+    dependencies=_admin_deps,
+)
 app.include_router(admin.router, dependencies=_admin_deps)
 app.include_router(logs_router.router, dependencies=_admin_deps)
 app.include_router(usage_stats_router.router, dependencies=_admin_deps)
