@@ -518,6 +518,9 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 ## ⚙ 설정
 
+<details>
+<summary><b>클릭하여 설정 설명 보기</b></summary>
+
 > [!IMPORTANT]
 > **패널에서 변경한 설정 항목은 환경 변수보다 우선합니다.** 웹 패널의 "설정"
 > 페이지에서 저장한 항목은 `data/settings-overrides.json`(`data/`는 docker-compose의
@@ -583,6 +586,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 | `MODEL_BREAKER_COOLDOWN` | ❌ | `60` | 차단기가 열려 있는 기간(초). 그동안 폴백이 있는 `/v1/chat/completions` 요청은 바로 폴백으로 보냅니다 |
 | `MODEL_BREAKER_MAX_COOLDOWN` | ❌ | `300` | Google 시험이 다시 실패할 때 열림 기간을 두 배로 늘리는 상한(초). `MODEL_BREAKER_COOLDOWN`보다 작아지지 않습니다 |
 | `TOKEN_PRICES` | ❌ | — | 액세스 키 사용량의 **추정 USD** 가격표. 예: `gemini-4-neon=2.0/12.0,gemini-4-hydrogen=0.75/3.75`(모델명=입력가/출력가, 단위 USD／100만 토큰; 새 실제 이름과 `gemini-pro` 등 구 이름 모두 사용 가능하며 같은 패밀리로 정규화). 비우면 내장 기본값을 사용하며, 형식이 잘못된 항목은 조용히 무시하고 가격이 없는 모델은 패널에 `—`로 표시됩니다. **통계 전용이며 어떤 한도 판정에도 쓰이지 않습니다.** 또한 청구액이 아닙니다(본 서비스는 Gemini 웹을 사용하므로 자체 비용이 없습니다) |
+
+</details>
 
 ---
 
@@ -650,16 +655,9 @@ PR과 Issue를 환영합니다.
 
 ## 🙏 감사의 말
 
-<div align="center">
-<table>
-  <tr>
-    <td align="center"><a href="https://github.com/lianjiexu08-ui"><img src="https://github.com/lianjiexu08-ui.png?size=128" width="64" height="64" alt="lianjiexu08-ui"><br><sub><b>@lianjiexu08-ui</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/12">PR #12–14</a></sub></td>
-    <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
-    <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
-    <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
-  </tr>
-</table>
-</div>
+<a href="https://github.com/xwteam/gemini2api/pulls?q=is%3Apr+is%3Aclosed">
+  <img alt="Gemini2API 기여자" src="../contributors.svg" />
+</a>
 
 <details>
 <summary><b>클릭하여 감사의 말 자세히 보기</b></summary>

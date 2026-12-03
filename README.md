@@ -751,6 +751,9 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 ## ⚙ 配置说明
 
+<details>
+<summary><b>点击展开配置说明</b></summary>
+
 > [!IMPORTANT]
 > **面板改过的设置项优先级高于环境变量。** 在 Web 面板「设置」页（以及「API 管理」页的兜底开关）保存过的项会写进
 > `data/settings-overrides.json`（`data/` 是 docker-compose 的持久化 bind mount），
@@ -813,6 +816,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 | `MODEL_BREAKER_WINDOW` | ❌ | `300` | 计数窗口（秒）：这次失败的尝试开始时距上一次计入的失败超过它，计数从 1 重新开始 |
 | `MODEL_BREAKER_COOLDOWN` | ❌ | `60` | 熔断打开后的开放期（秒），期间开了兜底的 `/v1/chat/completions` 请求直接走兜底 |
 | `MODEL_BREAKER_MAX_COOLDOWN` | ❌ | `300` | 试探谷歌又失败时开放期翻倍的上限（秒），至少等于 `MODEL_BREAKER_COOLDOWN` |
+
+</details>
 
 ---
 
@@ -947,16 +952,9 @@ Gemini2API 主要由个人维护，欢迎通过代码、文档、修复或 PR �
 
 ## 🙏 致谢
 
-<div align="center">
-<table>
-  <tr>
-    <td align="center"><a href="https://github.com/lianjiexu08-ui"><img src="https://github.com/lianjiexu08-ui.png?size=128" width="64" height="64" alt="lianjiexu08-ui"><br><sub><b>@lianjiexu08-ui</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/12">PR #12–14</a></sub></td>
-    <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
-    <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
-    <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
-  </tr>
-</table>
-</div>
+<a href="https://github.com/xwteam/gemini2api/pulls?q=is%3Apr+is%3Aclosed">
+  <img alt="Gemini2API 贡献者" src="docs/contributors.svg" />
+</a>
 
 <details>
 <summary><b>点击展开致谢详情</b></summary>

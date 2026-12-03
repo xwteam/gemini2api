@@ -637,6 +637,9 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 ## ⚙ Configuration
 
+<details>
+<summary><b>Click to expand the configuration reference</b></summary>
+
 > [!IMPORTANT]
 > **Settings changed in the panel take precedence over environment variables.**
 > Anything you save on the web panel's Settings page is written to
@@ -704,6 +707,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 | `MODEL_BREAKER_MAX_COOLDOWN` | ❌ | `300` | Cap (seconds) for doubling the open period when probing Google fails again; never below `MODEL_BREAKER_COOLDOWN` |
 | `TOKEN_PRICES` | ❌ | — | Price table for the **estimated USD** figure on access-key usage, e.g. `gemini-4-neon=2.0/12.0,gemini-4-hydrogen=0.75/3.75` or `gemini-pro=2.0/12.0,gemini-flash=0.75/3.75` (model name=input/output price, USD per million tokens; accepts both new real names and old names). Empty uses the built-in defaults; malformed entries are ignored silently and an unpriced model shows `—` in the panel. **Statistics only — it takes no part in any quota decision**, and it is not a bill (the service uses Gemini Web and costs nothing by itself) |
 
+</details>
+
 ---
 
 ## ⚠ Important Notes
@@ -767,16 +772,9 @@ PRs and Issues welcome.
 
 ## 🙏 Acknowledgments
 
-<div align="center">
-<table>
-  <tr>
-    <td align="center"><a href="https://github.com/lianjiexu08-ui"><img src="https://github.com/lianjiexu08-ui.png?size=128" width="64" height="64" alt="lianjiexu08-ui"><br><sub><b>@lianjiexu08-ui</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/12">PR #12–14</a></sub></td>
-    <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
-    <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
-    <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
-  </tr>
-</table>
-</div>
+<a href="https://github.com/xwteam/gemini2api/pulls?q=is%3Apr+is%3Aclosed">
+  <img alt="Gemini2API contributors" src="../contributors.svg" />
+</a>
 
 <details>
 <summary><b>Click to expand the full acknowledgments</b></summary>

@@ -635,6 +635,9 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 ## ⚙ 設定
 
+<details>
+<summary><b>クリックして設定の説明を表示</b></summary>
+
 > [!IMPORTANT]
 > **パネルで変更した設定項目は環境変数より優先されます。** Web パネルの「設定」
 > ページで保存した項目は `data/settings-overrides.json`（`data/` は docker-compose の
@@ -701,6 +704,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 | `MODEL_BREAKER_MAX_COOLDOWN` | ❌ | `300` | Google の試行がまた失敗したときに開放期間を倍にする上限（秒）。`MODEL_BREAKER_COOLDOWN` 未満にはなりません |
 | `TOKEN_PRICES` | ❌ | — | アクセスキー使用量の**概算 USD** 用の価格表。例：`gemini-pro=2.0/12.0,gemini-flash=0.75/3.75`（モデル名=入力価格/出力価格、単位 USD／100 万トークン；`gemini-4-neon` などの Web 実名と旧名のどちらも指定可）。空なら内蔵の既定値を使用。書式が不正な項目は黙って無視し、価格のないモデルはパネルで `—` と表示されます。**統計専用で制限判定には一切使われません**。また請求額ではありません（本サービスは Gemini Web を使うため、それ自体に費用は発生しません） |
 
+</details>
+
 ---
 
 ## ⚠ 重要な注意事項
@@ -764,16 +769,9 @@ PR と Issue を歓迎します。
 
 ## 🙏 謝辞
 
-<div align="center">
-<table>
-  <tr>
-    <td align="center"><a href="https://github.com/lianjiexu08-ui"><img src="https://github.com/lianjiexu08-ui.png?size=128" width="64" height="64" alt="lianjiexu08-ui"><br><sub><b>@lianjiexu08-ui</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/12">PR #12–14</a></sub></td>
-    <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
-    <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
-    <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
-  </tr>
-</table>
-</div>
+<a href="https://github.com/xwteam/gemini2api/pulls?q=is%3Apr+is%3Aclosed">
+  <img alt="Gemini2API のコントリビューター" src="../contributors.svg" />
+</a>
 
 <details>
 <summary><b>クリックして謝辞の詳細を表示</b></summary>

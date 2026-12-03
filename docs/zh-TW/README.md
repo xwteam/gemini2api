@@ -638,6 +638,9 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 ## ⚙ 設定說明
 
+<details>
+<summary><b>點擊展開設定說明</b></summary>
+
 > [!IMPORTANT]
 > **面板改過的設定項優先級高於環境變數。** 在 Web 面板「設定」頁儲存過的項目會寫進
 > `data/settings-overrides.json`（`data/` 是 docker-compose 的持久化 bind mount），
@@ -702,6 +705,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 | `MODEL_BREAKER_MAX_COOLDOWN` | ❌ | `300` | 試探谷歌又失敗時開放期翻倍的上限（秒），至少等於 `MODEL_BREAKER_COOLDOWN` |
 | `TOKEN_PRICES` | ❌ | — | 存取金鑰用量的**美元估算**價格表，形如 `gemini-4-neon=2.0/12.0,gemini-4-hydrogen=0.75/3.75`（模型名=輸入價/輸出價，單位 USD／百萬 token；寫新真實名字或 `gemini-pro` 等舊名皆可，按同一個模型族計價）。留空用內建預設值；寫錯的條目靜默忽略，配不到價格的模型面板顯示 `—`。**只統計、不參與任何限額判定**，且不是帳單（本服務走網頁版、本身不花錢） |
 
+</details>
+
 ---
 
 ## ⚠ 注意事項
@@ -765,16 +770,9 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 ## 🙏 致謝
 
-<div align="center">
-<table>
-  <tr>
-    <td align="center"><a href="https://github.com/lianjiexu08-ui"><img src="https://github.com/lianjiexu08-ui.png?size=128" width="64" height="64" alt="lianjiexu08-ui"><br><sub><b>@lianjiexu08-ui</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/12">PR #12–14</a></sub></td>
-    <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
-    <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
-    <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
-  </tr>
-</table>
-</div>
+<a href="https://github.com/xwteam/gemini2api/pulls?q=is%3Apr+is%3Aclosed">
+  <img alt="Gemini2API 貢獻者" src="../contributors.svg" />
+</a>
 
 <details>
 <summary><b>點擊展開致謝詳情</b></summary>
