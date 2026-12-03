@@ -57,6 +57,9 @@
 
 ## 📝 최근 업데이트
 
+<details>
+<summary><b>클릭하여 최근 10개 업데이트 보기</b></summary>
+
 > 최근 10개 업데이트만 표시합니다. 전체 변경 로그는 [CHANGELOG.md](../../CHANGELOG.md)를 참조하세요.
 
 | 날짜 | 업데이트 내용 |
@@ -71,6 +74,8 @@
 | 2026-10-27 11:41:00 | v1.6.52 - 🎚️ **모델명으로 사고 수준 지정**: 모델명만 설정할 수 있는 클라이언트도 gemini-pro@think=high(none / low / medium / high)로 지정 가능. OpenAI chat·Responses·Anthropic 공통이며 접미사가 요청 본문의 사고 파라미터보다 우선 |
 | 2026-10-27 11:17:00 | v1.6.51 - 🧹 **답변에 인용 마커가 섞이지 않음**: 첨부 파일이나 검색 기반 답변에 Google이 [cite_start], [cite: 1] 같은 인용 마커(웹에서는 인용 칩)를 넣는데, 지금까지는 그대로 클라이언트에 전달했습니다(실제 예: 이미지 색을 물으면 「红色[cite: 1]」). 이제 스트리밍·비스트리밍 모두 제거하고, 스트리밍에서는 반쯤 도착한 마커를 보류합니다. [cite: 부록] 같은 본문은 그대로 둡니다 |
 | 2026-10-27 01:08:00 | v1.6.50 - 🧷 **작은 견고화 묶음**: 혼합 계정 풀에서 해당 모델(Argon 등)이 없는 계정에 걸린 요청은 400 대신 다른 계정으로 전환합니다. 첨부 파일 업로드는 네트워크 오류나 5xx에서 한 번 재시도해 조용히 버리지 않습니다. 생성 이미지 여러 장을 동시에 다운로드합니다. GET /v1/models/{model}(OpenAI SDK의 models.retrieve)을 추가했습니다. 배포 문서의 다중 계정 설명을 data/accounts.json으로 바꿨습니다 |
+
+</details>
 
 ---
 
@@ -88,6 +93,9 @@
 - **첨부 파일이 있어도 진짜 스트리밍**: 이미지나 파일이 포함된 요청도 전체 생성이 끝날 때까지 기다리지 않고 첫 토큰부터 내보냅니다(도구 호출이 포함된 요청은 여전히 buffered —— 도구 인자는 완전한 JSON이어야 파싱할 수 있기 때문)
 
 ### 🧠 모델과 사고 수준
+
+<details>
+<summary><b>클릭하여 모델 목록과 사고 수준 설명 보기</b></summary>
 
 | 목록에 표시되는 실제 이름 | 웹 이름 | 포지셔닝 | 사용 가능한 구 이름 / 별칭 |
 |------|------|------|------|
@@ -117,6 +125,8 @@
 | OpenAI `/v1/responses` | `reasoning.effort`(또는 최상위 `reasoning_effort`) | 위와 같음 |
 | Anthropic `/v1/messages` | `thinking` | `{"type":"enabled","budget_tokens":N}`: `N<2048` → low, `2048–4095` → medium, `≥4096` → high. `{"type":"adaptive"}` 또는 잘못된 budget → `output_config.effort`를 봄: `low` / `medium`은 해당 수준, `xhigh` / `max` → high, `high`(Claude Code의 출고 설정, 명시적 선택이 없는 것으로 간주) 또는 없음 → 기본 수준을 따름. `{"type":"disabled"}` → 사고 안 함. 인식할 수 없는 `type`은 보내지 않은 것으로 처리 |
 | Gemini 네이티브 `generateContent` / `streamGenerateContent` | `generationConfig.thinkingConfig` | `thinkingLevel`: `LOW` / `MEDIUM` / `HIGH`(`MINIMAL` → low, 미지정 → 기본 수준을 따름). `thinkingBudget`: `0` → 사고 안 함, `-1`(자동) → 기본 수준을 따름, `>0`은 2048 / 4096 기준으로 구분. 둘 다 주면 `thinkingLevel` 우선. `includeThoughts: true`만 주면 → 기본 수준을 따름. `includeThoughts: true`일 때만 응답에서 사고를 반환(`"thought": true` part) |
+
+</details>
 
 ### 🔐 보안 및 인증
 
@@ -640,6 +650,20 @@ PR과 Issue를 환영합니다.
 
 ## 🙏 감사의 말
 
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/lianjiexu08-ui"><img src="https://github.com/lianjiexu08-ui.png?size=128" width="64" height="64" alt="lianjiexu08-ui"><br><sub><b>@lianjiexu08-ui</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/12">PR #12–14</a></sub></td>
+    <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
+    <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
+    <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
+  </tr>
+</table>
+</div>
+
+<details>
+<summary><b>클릭하여 감사의 말 자세히 보기</b></summary>
+
 [Issues](https://github.com/xwteam/gemini2api/issues)에서 버그 재현, 로그, 호환성 피드백, 기능 제안을 제출해 주신 모든 사용자에게 감사드립니다. 이러한 피드백이 Cookie 유지, 다중 계정 순환, 모델 선택, 다국어 지원, Web 패널 등 핵심 기능의 발전을 직접적으로 이끌었습니다.
 
 [@Cznorth](https://github.com/Cznorth) 님께 특별히 감사드립니다. [PR #16](https://github.com/xwteam/gemini2api/pull/16)에서 Google의 2026-11-20 변경 이후 로그인 페이지에도 `SNlM0e`가 들어 있어, 서비스가 이를 유효한 세션으로 오인하고 실제로는 로그인하지 않은 게스트로 동작하고 있었다는 점을 가장 먼저 짚어 주셨습니다. 이 판정은 [v1.6.53](https://github.com/xwteam/gemini2api/releases/tag/v1.6.53)에 반영했고, 같은 버전에서 전체 쿠키 로그인과 브라우저 확장 1.4.0도 추가했습니다.
@@ -649,6 +673,8 @@ PR과 Issue를 환영합니다.
 아울러 [@itachi114514](https://github.com/itachi114514) 님의 [PR #17](https://github.com/xwteam/gemini2api/pull/17)에도 감사드립니다. 관리 키(`ADMIN_API_KEY`)를 별도로 설정했을 때 모델 테스트 페이지에서 401이 반환되는 문제를 수정해 주셨습니다. 이 커밋은 그대로 병합되어 [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58)으로 릴리스되었습니다.
 
 또한 [@mkbyme](https://github.com/mkbyme) 님이 [PR #18](https://github.com/xwteam/gemini2api/pull/18)에서 베트남어(Tiếng Việt) 번역을 제공해 주셨습니다. 관리 패널의 베트남어 UI는 이 번역을 바탕으로 프로젝트의 기존 다국어 구조에 맞게 다시 작성해 [v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59)에 포함했습니다. 같은 PR에서 pip-audit로 짚어 주신 의존성 취약점은 v1.6.58 보안 업데이트로 이어졌습니다.
+
+</details>
 
 ---
 

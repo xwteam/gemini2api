@@ -58,6 +58,9 @@
 
 ## 📝 最近更新
 
+<details>
+<summary><b>点击展开最近 10 次更新</b></summary>
+
 > 仅列出最近 10 条更新，完整更新日志请查看 [CHANGELOG.md](CHANGELOG.md)。
 
 | 日期 | 更新内容 |
@@ -72,6 +75,8 @@
 | 2026-10-27 11:41:00 | v1.6.52 - 🎚️ **模型名后缀选思考档位**：只能填模型名、填不了推理参数的客户端，写 gemini-pro@think=high 就能选档（none / low / medium / high），OpenAI chat、Responses、Anthropic 三个接口通用，后缀优先于请求体里的思考参数 |
 | 2026-10-27 11:17:00 | v1.6.51 - 🧹 **回答里不再夹着引用标记**：带附件或联网检索的回答里，谷歌会插入 [cite_start]、[cite: 1] 这类引用标记（网页里显示成引用小标），过去原样传给客户端（实测带图问颜色回「红色[cite: 1]」）；现在流式、非流式都剥掉，流式还会扣住只到一半的标记，[cite: 附录] 这类正文原样保留 |
 | 2026-10-27 01:08:00 | v1.6.50 - 🧷 **对标补齐一批小加固**：混合账号池里请求落到没有该模型（如 Argon）的账号时，改为换号而不是直接报 400；附件上传遇到网络错误或 5xx 自动重试一次，不再静默丢附件；一次生成多张图时并发下载；新增 GET /v1/models/{model}（OpenAI SDK 的 models.retrieve）；部署文档的多账号说明改为 data/accounts.json |
+
+</details>
 
 ---
 
@@ -89,6 +94,9 @@
 - **带附件也走真流式**：带图片/文件的请求不再等全文生成完才吐第一个字（带工具调用的仍为 buffered —— 工具参数必须是完整 JSON 才能解析）
 
 ### 🧠 模型与思考档位
+
+<details>
+<summary><b>点击展开模型列表与思考档位说明</b></summary>
 
 | 列出的真实名字 | 网页名字 | 定位 | 可用的旧名/别名 |
 |------|------|------|------|
@@ -116,6 +124,8 @@
 | OpenAI `/v1/responses` | `reasoning.effort`（或顶层 `reasoning_effort`） | 同上 |
 | Anthropic `/v1/messages` | `thinking` | `{"type":"enabled","budget_tokens":N}`：`N<2048` → low，`2048–4095` → medium，`≥4096` → high；`{"type":"adaptive"}` 或 budget 无效 → 看 `output_config.effort`：`low` / `medium` 照档，`xhigh` / `max` → high，`high`（Claude Code 出厂值，视同没专门选档）或没给 → 跟随默认档；`{"type":"disabled"}` → 不思考；认不出的 `type` 按没传处理 |
 | Gemini 原生 `generateContent` / `streamGenerateContent` | `generationConfig.thinkingConfig` | `thinkingLevel`：`LOW` / `MEDIUM` / `HIGH`（`MINIMAL` → low，未指定 → 跟随默认档）；`thinkingBudget`：`0` → 不思考，`-1`（自动）→ 跟随默认档，`>0` 按 2048 / 4096 切点分档；两者都给时以 `thinkingLevel` 为准；只给 `includeThoughts: true` → 跟随默认档；`includeThoughts: true` 才在响应里回传思考（`"thought": true` 的 part） |
+
+</details>
 
 ### 🔐 安全与认证
 
@@ -937,6 +947,20 @@ Gemini2API 主要由个人维护，欢迎通过代码、文档、修复或 PR �
 
 ## 🙏 致谢
 
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/lianjiexu08-ui"><img src="https://github.com/lianjiexu08-ui.png?size=128" width="64" height="64" alt="lianjiexu08-ui"><br><sub><b>@lianjiexu08-ui</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/12">PR #12–14</a></sub></td>
+    <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
+    <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
+    <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
+  </tr>
+</table>
+</div>
+
+<details>
+<summary><b>点击展开致谢详情</b></summary>
+
 感谢所有在 [Issues](https://github.com/xwteam/gemini2api/issues) 里提交 bug 复现、日志、兼容性反馈和功能建议的用户。这些反馈直接推动了 Cookie 保活、多账号轮换、模型选择、多语言支持、Web 面板等核心能力的迭代。
 
 特别感谢 [@Cznorth](https://github.com/Cznorth) 在 [PR #16](https://github.com/xwteam/gemini2api/pull/16) 里第一时间指出：谷歌 2026-11-20 改版后，Google 登录页里也带着 `SNlM0e`，服务会把它误当成有效会话、实际以未登录访客身份运行。这个判断已经合入 [v1.6.53](https://github.com/xwteam/gemini2api/releases/tag/v1.6.53)，同一版还补上了整套 Cookie 登录与浏览器插件 1.4.0。
@@ -946,6 +970,8 @@ Gemini2API 主要由个人维护，欢迎通过代码、文档、修复或 PR �
 感谢 [@itachi114514](https://github.com/itachi114514) 在 [PR #17](https://github.com/xwteam/gemini2api/pull/17) 里修复了单独设置管理密钥（`ADMIN_API_KEY`）时模型测试页返回 401 的问题。该提交已直接合入，并随 [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58) 发布。
 
 感谢 [@mkbyme](https://github.com/mkbyme) 在 [PR #18](https://github.com/xwteam/gemini2api/pull/18) 里提供了越南语（Tiếng Việt）翻译：管理面板的越南语界面以这份翻译为底稿，按项目原有的多语言结构重写后随 [v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59) 发布；他在同一个 PR 里用 pip-audit 指出的依赖漏洞，也促成了 v1.6.58 的安全更新。
+
+</details>
 
 ---
 

@@ -57,6 +57,9 @@
 
 ## 📝 Recent Updates
 
+<details>
+<summary><b>Click to expand the latest 10 updates</b></summary>
+
 > Showing the 10 most recent updates. For the complete changelog, see [CHANGELOG.md](../../CHANGELOG.md).
 
 | Date | Update |
@@ -71,6 +74,8 @@
 | 2026-10-27 11:41:00 | v1.6.52 - 🎚️ **Pick the thinking level in the model name**: clients that can only set a model name can write gemini-pro@think=high (none / low / medium / high); works on the OpenAI chat, Responses and Anthropic endpoints, and the suffix takes priority over thinking parameters in the request body |
 | 2026-10-27 11:17:00 | v1.6.51 - 🧹 **No more citation markers in answers**: for answers about attachments or grounded in search, Google inserts markers such as [cite_start] and [cite: 1] (shown as citation chips in the web app), which used to reach clients verbatim (a real sample: a color question about an image returned "红色[cite: 1]"). They are now stripped in streaming and non-streaming responses, half-arrived markers are held back while streaming, and look-alikes such as [cite: appendix] are left alone |
 | 2026-10-27 01:08:00 | v1.6.50 - 🧷 **A batch of small hardening fixes**: in a mixed account pool, a request that lands on an account without the model (e.g. Argon) now moves to another account instead of failing with 400; attachment uploads retry once on network errors or 5xx instead of silently dropping the file; multiple generated images download concurrently; new GET /v1/models/{model} (the OpenAI SDK's models.retrieve); the deployment guide's multi-account section now uses data/accounts.json |
+
+</details>
 
 ---
 
@@ -88,6 +93,9 @@
 - **Attachments stream for real again**: requests carrying images or files no longer wait for the full generation before emitting the first token (requests carrying tools stay buffered — tool arguments must be complete JSON before they can be parsed)
 
 ### 🧠 Models & Thinking Levels
+
+<details>
+<summary><b>Click to expand the model list and thinking levels</b></summary>
 
 | Listed Real Name | Web Name | Role | Supported Old Names / Aliases |
 |------|------|------|------|
@@ -117,6 +125,8 @@ Level parameters per protocol (**no level specified → default level**; a reque
 | OpenAI `/v1/responses` | `reasoning.effort` (or top-level `reasoning_effort`) | Same as above |
 | Anthropic `/v1/messages` | `thinking` | `{"type":"enabled","budget_tokens":N}`: `N<2048` → low, `2048–4095` → medium, `≥4096` → high; `{"type":"adaptive"}` or an invalid budget → look at `output_config.effort`: `low` / `medium` are used as is, `xhigh` / `max` → high, `high` (Claude Code's factory setting, treated as no explicit choice) or absent → follow the default level; `{"type":"disabled"}` → no thinking; an unrecognized `type` counts as not passed |
 | Gemini native `generateContent` / `streamGenerateContent` | `generationConfig.thinkingConfig` | `thinkingLevel`: `LOW` / `MEDIUM` / `HIGH` (`MINIMAL` → low, unspecified → follow the default level); `thinkingBudget`: `0` → no thinking, `-1` (automatic) → follow the default level, `>0` tiered at 2048 / 4096; when both are given `thinkingLevel` wins; `includeThoughts: true` alone → follow the default level; thinking is returned (as a part with `"thought": true`) only with `includeThoughts: true` |
+
+</details>
 
 ### 🔐 Security & Authentication
 
@@ -757,6 +767,20 @@ PRs and Issues welcome.
 
 ## 🙏 Acknowledgments
 
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/lianjiexu08-ui"><img src="https://github.com/lianjiexu08-ui.png?size=128" width="64" height="64" alt="lianjiexu08-ui"><br><sub><b>@lianjiexu08-ui</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/12">PR #12–14</a></sub></td>
+    <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
+    <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
+    <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
+  </tr>
+</table>
+</div>
+
+<details>
+<summary><b>Click to expand the full acknowledgments</b></summary>
+
 Thanks to everyone who submitted bug reports, logs, compatibility feedback, and feature suggestions through [Issues](https://github.com/xwteam/gemini2api/issues). Your feedback directly drove the development of Cookie persistence, multi-account rotation, model selection, multi-language support, and the Web panel.
 
 Special thanks to [@Cznorth](https://github.com/Cznorth) for [PR #16](https://github.com/xwteam/gemini2api/pull/16), which was the first to point out that after Google's 2026-11-20 change the Google sign-in page also carries an `SNlM0e`, so the service mistook it for a valid session and actually ran as a logged-out guest. This check is part of [v1.6.53](https://github.com/xwteam/gemini2api/releases/tag/v1.6.53), which also adds full-cookie sign-in and browser plugin 1.4.0.
@@ -766,6 +790,8 @@ Thanks also to [@lianjiexu08-ui](https://github.com/lianjiexu08-ui) for [PR #12]
 Thanks to [@itachi114514](https://github.com/itachi114514) for [PR #17](https://github.com/xwteam/gemini2api/pull/17), which fixed the issue where the Playground returned 401 when a separate admin key (`ADMIN_API_KEY`) was configured. This commit was merged directly and released in [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58).
 
 Thanks to [@mkbyme](https://github.com/mkbyme) for the Vietnamese (Tiếng Việt) translation in [PR #18](https://github.com/xwteam/gemini2api/pull/18). The panel's Vietnamese UI is based on it, re-implemented in the project's existing i18n structure and released in [v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59). The dependency advisories he flagged with pip-audit in the same PR also led to the v1.6.58 security update.
+
+</details>
 
 ---
 

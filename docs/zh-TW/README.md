@@ -58,6 +58,9 @@
 
 ## 📝 最近更新
 
+<details>
+<summary><b>點擊展開最近 10 次更新</b></summary>
+
 > 僅列出最近 10 條更新，完整更新日誌請查看 [CHANGELOG.md](../../CHANGELOG.md)。
 
 | 日期 | 更新內容 |
@@ -72,6 +75,8 @@
 | 2026-10-27 11:41:00 | v1.6.52 - 🎚️ **模型名後綴選思考檔位**：只能填模型名、填不了推理參數的客戶端，寫 gemini-pro@think=high 就能選檔（none / low / medium / high），OpenAI chat、Responses、Anthropic 三個介面通用，後綴優先於請求體裡的思考參數 |
 | 2026-10-27 11:17:00 | v1.6.51 - 🧹 **回答裡不再夾著引用標記**：帶附件或聯網檢索的回答裡，谷歌會插入 [cite_start]、[cite: 1] 這類引用標記（網頁裡顯示成引用小標），過去原樣傳給客戶端（實測帶圖問顏色回「红色[cite: 1]」）；現在串流、非串流都剝掉，串流還會扣住只到一半的標記，[cite: 附錄] 這類正文原樣保留 |
 | 2026-10-27 01:08:00 | v1.6.50 - 🧷 **對標補齊一批小加固**：混合帳號池裡請求落到沒有該模型（如 Argon）的帳號時，改為換號而不是直接報 400；附件上傳遇到網路錯誤或 5xx 自動重試一次，不再靜默丟附件；一次生成多張圖時並發下載；新增 GET /v1/models/{model}（OpenAI SDK 的 models.retrieve）；部署文件的多帳號說明改為 data/accounts.json |
+
+</details>
 
 ---
 
@@ -89,6 +94,9 @@
 - **帶附件也走真流式**：帶圖片／檔案的請求不再等全文生成完才吐出第一個字（帶工具呼叫的仍為 buffered —— 工具參數必須是完整 JSON 才能解析）
 
 ### 🧠 模型與思考檔位
+
+<details>
+<summary><b>點擊展開模型列表與思考檔位說明</b></summary>
 
 | 列出的真實名字 | 網頁名字 | 定位 | 可用的舊名／別名 |
 |------|------|------|------|
@@ -118,6 +126,8 @@
 | OpenAI `/v1/responses` | `reasoning.effort`（或頂層 `reasoning_effort`） | 同上 |
 | Anthropic `/v1/messages` | `thinking` | `{"type":"enabled","budget_tokens":N}`：`N<2048` → low，`2048–4095` → medium，`≥4096` → high；`{"type":"adaptive"}` 或 budget 無效 → 看 `output_config.effort`：`low` / `medium` 照檔，`xhigh` / `max` → high，`high`（Claude Code 出廠值，視同沒專門選檔）或沒給 → 跟隨預設檔；`{"type":"disabled"}` → 不思考；認不出的 `type` 視同沒傳 |
 | Gemini 原生 `generateContent` / `streamGenerateContent` | `generationConfig.thinkingConfig` | `thinkingLevel`：`LOW` / `MEDIUM` / `HIGH`（`MINIMAL` → low，未指定 → 跟隨預設檔）；`thinkingBudget`：`0` → 不思考，`-1`（自動）→ 跟隨預設檔，`>0` 按 2048 / 4096 切點分檔；兩者都給時以 `thinkingLevel` 為準；只給 `includeThoughts: true` → 跟隨預設檔；`includeThoughts: true` 才在回應裡回傳思考（`"thought": true` 的 part） |
+
+</details>
 
 ### 🔐 安全與認證
 
@@ -755,6 +765,20 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 ## 🙏 致謝
 
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/lianjiexu08-ui"><img src="https://github.com/lianjiexu08-ui.png?size=128" width="64" height="64" alt="lianjiexu08-ui"><br><sub><b>@lianjiexu08-ui</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/12">PR #12–14</a></sub></td>
+    <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
+    <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
+    <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
+  </tr>
+</table>
+</div>
+
+<details>
+<summary><b>點擊展開致謝詳情</b></summary>
+
 感謝所有在 [Issues](https://github.com/xwteam/gemini2api/issues) 裡提交 bug 復現、日誌、相容性回饋和功能建議的使用者。這些回饋直接推動了 Cookie 保活、多帳號輪換、模型選擇、多語言支援、Web 面板等核心能力的迭代。
 
 特別感謝 [@Cznorth](https://github.com/Cznorth) 在 [PR #16](https://github.com/xwteam/gemini2api/pull/16) 裡第一時間指出：谷歌 2026-11-20 改版後，Google 登入頁裡也帶著 `SNlM0e`，服務會把它誤當成有效工作階段、實際以未登入訪客身分執行。這個判斷已經併入 [v1.6.53](https://github.com/xwteam/gemini2api/releases/tag/v1.6.53)，同一版還補上了整套 Cookie 登入與瀏覽器擴充功能 1.4.0。
@@ -764,6 +788,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 感謝 [@itachi114514](https://github.com/itachi114514) 在 [PR #17](https://github.com/xwteam/gemini2api/pull/17) 裡修復了單獨設定管理金鑰（`ADMIN_API_KEY`）時模型測試頁傳回 401 的問題。此提交已直接併入，並隨 [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58) 發布。
 
 感謝 [@mkbyme](https://github.com/mkbyme) 在 [PR #18](https://github.com/xwteam/gemini2api/pull/18) 提供越南語（Tiếng Việt）翻譯：管理面板的越南語介面以這份翻譯為底稿，依專案原有的多語言結構重寫後隨 [v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59) 發布；他在同一個 PR 裡用 pip-audit 指出的依賴漏洞，也促成了 v1.6.58 的安全更新。
+
+</details>
 
 ---
 
