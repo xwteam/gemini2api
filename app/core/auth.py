@@ -17,9 +17,25 @@ STATIC_EXTENSIONS = {".html", ".css", ".js", ".ico", ".png", ".jpg", ".svg", ".w
 # 全局 verify_api_key 对其放行以避免双重校验冲突（设置独立 admin_api_key 后两把 key 不同会互相误拒）。
 ADMIN_PATH_PREFIX = "/admin"
 
+# 业务接口的路径前缀。这些路径一律要密钥，哪怕最后一段恰好以 .js/.png 结尾
+# （如 GET /v1/models/{id:path}），也不能被当成静态资源放行。
+API_PATH_PREFIXES = ("/openai/", "/claude/", "/gemini/", "/v1/", "/v1beta/")
+
+
+def _routed_path(request: Request) -> str:
+    """路由实际匹配用的路径。鉴权只认它，不认 request.url.path。
+
+    request.url 是拿 Host 头拼出来再解析的。starlette < 1.0.1 不校验 Host（CVE-2026-48710），
+    特制的 Host（如 ``x/admin?``）能把 request.url.path 变成 /admin，而路由仍按
+    scope["path"] 走业务接口 —— 不带密钥就能调用。scope["path"] 只来自请求行，Host 头改不了它。
+    """
+    return request.scope.get("path") or ""
+
 
 def _is_public_path(path: str) -> bool:
-    """无需鉴权即可访问的路径（与原 verify_api_key 放行逻辑逐字节一致）。"""
+    """无需鉴权即可访问的路径：健康检查、面板页面和静态资源。业务接口前缀下的路径永远不算。"""
+    if path.startswith(API_PATH_PREFIXES):
+        return False
     if path == "/health":
         return True
     if path in ("/", "/login.html", "/index.html"):
@@ -93,13 +109,14 @@ def _access_key_error(state: str) -> HTTPException:
 
 async def verify_api_key(request: Request):
     """业务 API 全局鉴权。管理类路径(/admin/*)交由 verify_admin_key 校验，此处放行避免双重校验。"""
-    path = request.url.path
+    path = _routed_path(request)
 
-    if _is_public_path(path):
+    # 公开页面和静态资源只有读请求；写请求（POST 等）一律不走这条放行。
+    if request.method in ("GET", "HEAD") and _is_public_path(path):
         return
 
     # 管理类路由由 verify_admin_key（在 include_router 时挂载）负责，避免与独立 admin_api_key 冲突
-    if path.startswith(ADMIN_PATH_PREFIX):
+    if path == ADMIN_PATH_PREFIX or path.startswith(ADMIN_PATH_PREFIX + "/"):
         return
 
     key = _extract_request_key(request)

@@ -244,7 +244,7 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
 async def validation_error_handler(request: Request, exc: RequestValidationError):
     """/admin/* 的请求体校验失败（422）不回显输入：FastAPI 默认会把出错字段的原值（`input`，缺字段时
     是整个请求体）原样放进响应，而换 Cookie 的请求体里是整套谷歌 Cookie。其余路径保持默认行为。"""
-    if request.url.path.startswith("/admin/"):
+    if request.scope.get("path", "").startswith("/admin/"):  # 不用 request.url：它取决于 Host 头
         errors = [{k: v for k, v in err.items() if k not in ("input", "ctx")} for err in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
     return await request_validation_exception_handler(request, exc)
@@ -380,7 +380,7 @@ class _LogWhenStreamEnds(Response):
 
 @app.middleware("http")
 async def log_capture_middleware(request: Request, call_next):
-    path = request.url.path
+    path = request.scope.get("path", "")  # 路由实际匹配的路径；request.url.path 会被 Host 头带偏
     if any(path.startswith(p) for p in SKIP_LOG_PREFIXES):
         return await call_next(request)
 

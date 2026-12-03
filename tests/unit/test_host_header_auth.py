@@ -1,0 +1,151 @@
+"""Host 头不能影响鉴权和日志（v1.6.58）。
+
+starlette < 1.0.1 用 Host 头拼出 request.url 再解析（CVE-2026-48710）：
+``Host: x/admin?`` 会让 request.url.path 变成 ``/admin``，可路由仍按 scope["path"]
+走 /v1/chat/completions。以前 verify_api_key 看的是 request.url.path，于是不带密钥
+就能调用业务接口。现在鉴权、日志、422 脱敏都只认 scope["path"]。
+
+这些用例不依赖 starlette 的版本：新旧版本下都必须通过。
+"""
+
+import asyncio
+
+import pytest
+from fastapi import HTTPException
+from starlette.requests import Request
+
+_AUTH = {"Authorization": "Bearer sk-test-key"}  # conftest 设的 API_KEY
+
+# 每个都曾让 request.url.path 落进放行分支：/admin 前缀、静态后缀、公开页面、/app/、/components/
+_EVIL_HOSTS = [
+    "x/admin?",
+    "x/admin#",
+    "x/admin/",
+    "x/a.js?",
+    "x/health?",
+    "x/login.html?",
+    "x/index.html#",
+    "x/app/z?",
+    "x/components/z?",
+]
+
+_CHAT = {"model": "gemini-pro", "messages": [{"role": "user", "content": "hi"}]}
+_BUSINESS = [
+    ("POST", "/v1/chat/completions", _CHAT),
+    ("POST", "/openai/v1/chat/completions", _CHAT),
+    ("POST", "/v1/messages", {"model": "gemini-pro", "max_tokens": 8,
+                              "messages": [{"role": "user", "content": "hi"}]}),
+    ("POST", "/claude/v1/messages", {"model": "gemini-pro", "max_tokens": 8,
+                                     "messages": [{"role": "user", "content": "hi"}]}),
+    ("POST", "/v1beta/models/gemini-pro:generateContent", {"contents": [{"parts": [{"text": "hi"}]}]}),
+    ("POST", "/gemini/v1beta/models/gemini-pro:streamGenerateContent", {"contents": [{"parts": [{"text": "hi"}]}]}),
+    ("POST", "/v1/responses", {"model": "gemini-pro", "input": "hi"}),
+    ("POST", "/v1/images/generations", {"model": "gemini-pro", "prompt": "a cat"}),
+    ("POST", "/gemini/v1beta/deepresearch", {"query": "hi"}),
+    ("GET", "/v1/models", None),
+    ("GET", "/openai/v1/models", None),
+    ("GET", "/claude/v1/models", None),
+    ("GET", "/v1beta/models", None),
+]
+
+
+@pytest.fixture
+def no_upstream(monkeypatch):
+    """万一鉴权被绕过，也别真的去连谷歌：生成函数一律直接报错。"""
+    from app.routers.openai import gemini_client
+
+    async def _boom(*a, **k):
+        raise AssertionError("鉴权被绕过：请求到了生成函数")
+
+    monkeypatch.setattr(gemini_client, "generate", _boom)
+
+
+def _send(client, method, path, body, headers):
+    if method == "GET":
+        return client.get(path, headers=headers)
+    return client.post(path, json=body, headers=headers)
+
+
+@pytest.mark.parametrize("host", _EVIL_HOSTS)
+@pytest.mark.parametrize("method,path,body", _BUSINESS, ids=[f"{m} {p}" for m, p, _ in _BUSINESS])
+def test_crafted_host_cannot_skip_the_api_key(gem_client, no_upstream, method, path, body, host):
+    r = _send(gem_client, method, path, body, {"host": host})
+    assert r.status_code == 401, f"Host={host!r} {method} {path} -> {r.status_code} {r.text[:120]}"
+
+
+@pytest.mark.parametrize("host", _EVIL_HOSTS)
+def test_crafted_host_cannot_skip_the_admin_key(gem_client, host):
+    assert gem_client.get("/admin/status", headers={"host": host}).status_code == 401
+
+
+@pytest.mark.parametrize("host", ["testserver", *_EVIL_HOSTS])
+@pytest.mark.parametrize("path", ["/", "/login.html", "/index.html", "/health", "/app/app.js",
+                                  "/app/i18n.js", "/components/logo.png"])
+def test_panel_pages_and_assets_stay_public(gem_client, path, host):
+    assert gem_client.get(path, headers={"host": host}).status_code == 200, path
+
+
+@pytest.mark.parametrize("path", ["/v1/models/foo.js", "/openai/v1/models/x.png",
+                                  "/claude/v1/models/a.css", "/v1/models/gemini-pro.html"])
+def test_api_paths_ending_like_static_files_still_need_a_key(gem_client, path):
+    """业务接口前缀下的路径，最后一段像静态文件也不放行（以前 GET /v1/models/foo.js 不要密钥）。"""
+    assert gem_client.get(path).status_code == 401, path
+    assert gem_client.get(path, headers=_AUTH).status_code != 401, path
+
+
+def _request(method: str, path: str, host: str = "testserver") -> Request:
+    return Request({
+        "type": "http", "method": method, "scheme": "http", "server": ("127.0.0.1", 5918),
+        "path": path, "root_path": "", "query_string": b"", "headers": [(b"host", host.encode())],
+    })
+
+
+def test_only_reads_of_public_paths_skip_the_key():
+    from app.core.auth import verify_api_key
+
+    assert asyncio.run(verify_api_key(_request("GET", "/app/app.js"))) is None
+    assert asyncio.run(verify_api_key(_request("HEAD", "/health"))) is None
+    for method in ("POST", "PUT", "PATCH", "DELETE"):
+        with pytest.raises(HTTPException) as exc:
+            asyncio.run(verify_api_key(_request(method, "/app/app.js")))
+        assert exc.value.status_code == 401, method
+
+
+def test_admin_prefix_match_is_exact():
+    """只放行 /admin 和 /admin/...；/administrator 这类路径不算管理路由。"""
+    from app.core.auth import verify_api_key
+
+    assert asyncio.run(verify_api_key(_request("POST", "/admin/accounts"))) is None
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(verify_api_key(_request("POST", "/administrator")))
+    assert exc.value.status_code == 401
+
+
+def test_admin_422_is_redacted_whatever_the_host(gem_client):
+    """管理接口的 422 不回显输入。判断看的是真实路径，Host 头改不了它。"""
+    secret = "sk-SECRET-THIRD-PARTY-KEY-123"
+    body = {"provider": "openai", "models": ["m"], "api_key": [secret]}  # api_key 应为字符串 → 422
+    for host in ("testserver", "x/v1/chat?", "x/v1beta#"):
+        r = gem_client.post("/admin/api-keys", json=body, headers={**_AUTH, "host": host})
+        assert r.status_code == 422, host
+        assert secret not in r.text, host
+
+
+class _CapturingLogStore:
+    def __init__(self):
+        self.records = []
+
+    def add(self, record):
+        self.records.append(record)
+
+    def flush(self, *a, **k):
+        return None
+
+
+def test_crafted_host_cannot_hide_a_request_from_the_logs(gem_client, app_main):
+    """以前 ``Host: x/static/?`` 会让日志中间件把业务请求当成静态资源跳过不记。"""
+    store = _CapturingLogStore()
+    app_main.app.state.log_store = store
+    r = gem_client.get("/v1/models", headers={**_AUTH, "host": "x/static/?"})
+    assert r.status_code == 200
+    assert store.records, "这条业务请求应该被记进日志"

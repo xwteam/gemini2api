@@ -219,14 +219,17 @@ def test_the_client_does_not_wrap_an_inner_model_unavailable(monkeypatch):
     assert len(calls) == 1, "不能原样重发，也不能被包成 RuntimeError"
 
 
-def test_static_suffix_model_ids_are_404_without_auth(gem_client, monkeypatch):
+def test_static_suffix_model_ids_need_auth_and_are_404(gem_client, monkeypatch):
+    """v1.6.58 起业务接口前缀下的路径不再按静态后缀放行：不带密钥直接 401，碰不到模型列表；
+    带了密钥，处理函数对静态后缀的 id 仍直接回 404。"""
     import app.routers.openai as oai
 
     async def must_not_list(request):
-        raise AssertionError("静态后缀的 id 不该去查模型列表（这条路径没过鉴权）")
+        raise AssertionError("静态后缀的 id 不该去查模型列表")
 
     monkeypatch.setattr(oai, "list_models", must_not_list)
-    r = gem_client.get("/v1/models/gemini-pro.js")          # 不带鉴权：静态后缀被全局放行
+    assert gem_client.get("/v1/models/gemini-pro.js").status_code == 401
+    r = gem_client.get("/v1/models/gemini-pro.js", headers={"Authorization": "Bearer sk-test-key"})
     assert r.status_code == 404 and r.json()["error"]["code"] == "model_not_found"
 
 

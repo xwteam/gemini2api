@@ -9,6 +9,8 @@ services:
     environment:
       - TZ=Asia/Shanghai
     ports:
+      # 放在反向代理（Caddy、Nginx 等）后面时，建议改成只绑本机，不把服务端口直接暴露到公网：
+      #   - "127.0.0.1:5918:5918"
       - "5918:5918"
     volumes:
       - ./data:/app/data

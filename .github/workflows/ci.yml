@@ -7,6 +7,9 @@ on:
     branches: ["main", "fix/**", "feat/**", "chore/**"]
   pull_request:
   workflow_dispatch:
+  # 每周一北京时间 09:17 再跑一遍：依赖没动、但新公布了漏洞时，依赖审计也会变红提醒。
+  schedule:
+    - cron: "17 1 * * 1"
 
 permissions:
   contents: read
@@ -46,11 +49,10 @@ jobs:
         run: pytest
 
   dependency-audit:
-    name: Dependency Audit (report-only)
+    name: Dependency Audit
     runs-on: ubuntu-latest
-    # Non-blocking for now: surfaces known CVEs in pinned deps without failing
-    # the build. Promote to a hard gate once the dependency baseline is clean.
-    continue-on-error: true
+    # 硬门槛：依赖里出现已知漏洞，CI 就变红。以前是 report-only（continue-on-error），
+    # 一直在报 starlette 的漏洞，但整次运行仍显示绿色，所以没人注意到。
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -61,6 +63,11 @@ jobs:
           python-version: "3.12"
 
       - name: pip-audit
+        # 唯一豁免：curl_cffi 0.7.4 的重定向 SSRF（CVE-2026-33752，GHSA-qw2m-4pqf-rmpp / PYSEC-2026-2431）。
+        # 打不到本服务：用户给的附件 URL 一律 allow_redirects=False，每一跳重新校验后才手动跟随
+        # （app/core/file_upload.py）；其余自动跟随的只有谷歌返回的图片地址。curl_cffi 是和谷歌通信的
+        # 核心库，代码里有多处按 0.7.4 行为写的处理，升级要单独真机验证；升级后删掉这两个豁免。
         run: |
           python -m pip install --upgrade pip pip-audit
-          pip-audit --requirement requirements.txt
+          pip-audit --requirement requirements.txt \
+            --ignore-vuln GHSA-qw2m-4pqf-rmpp --ignore-vuln PYSEC-2026-2431
