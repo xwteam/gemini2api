@@ -157,3 +157,22 @@ def test_generated_image_links_do_not_need_a_key(gem_client, ext):
     r = gem_client.get(f"/images/{'0' * 32}.{ext}")
     assert r.status_code != 401, ext          # 图不存在 → 404，但不能是 401
     assert gem_client.post(f"/images/{'0' * 32}.{ext}").status_code in (401, 405)
+
+
+@pytest.mark.parametrize("content_type", [None, "application/json; charset=utf-8"])
+def test_json_body_without_json_content_type_is_still_accepted(gem_client, monkeypatch, content_type):
+    """新版 FastAPI 默认拒绝没带 Content-Type 的 JSON 请求体；旧版照常解析，不少客户端也不带这个头。
+    （明确写成 text/plain 之类的，新旧版本本来都回 422，不在这里管。）"""
+    import json
+    from app.routers.openai import gemini_client
+
+    async def fake_generate(*a, **k):
+        return {"text": "hello", "images": [], "conversation_id": ""}
+
+    monkeypatch.setattr(gemini_client, "generate", fake_generate)
+    headers = dict(_AUTH)
+    if content_type:
+        headers["content-type"] = content_type
+    r = gem_client.post("/v1/chat/completions", content=json.dumps(_CHAT).encode(), headers=headers)
+    assert r.status_code == 200, (content_type, r.status_code, r.text[:200])
+    assert r.json()["choices"][0]["message"]["content"] == "hello"

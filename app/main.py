@@ -4,6 +4,8 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import inspect
+
 from fastapi import FastAPI, Request, Depends, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -197,12 +199,22 @@ async def lifespan(app: FastAPI):
     await account_pool.shutdown()
 
 
+# FastAPI 新版默认拒绝没带 `Content-Type: application/json` 的 JSON 请求体（422）。各家客户端和
+# SDK 不一定带这个头，以前一直照常解析，这里保持原样。本服务靠 Authorization 头 / x-api-key /
+# ?token= 鉴权、不用 Cookie，放宽这一条不会带来跨站请求伪造的问题。旧版 FastAPI 没有这个参数。
+_fastapi_compat = (
+    {"strict_content_type": False}
+    if "strict_content_type" in inspect.signature(FastAPI.__init__).parameters
+    else {}
+)
+
 app = FastAPI(
     title="Gemini2API",
     description="Gemini Web to API proxy",
     version=APP_VERSION,
     lifespan=lifespan,
     dependencies=[Depends(verify_api_key)],
+    **_fastapi_compat,
 )
 
 # CORS 可配置（VULN-007）。默认 cors_allow_origins="*" + cors_allow_credentials=True → 与原行为完全一致；
