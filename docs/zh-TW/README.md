@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Docker-20.10+-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
   <img src="https://img.shields.io/badge/Chrome%20%7C%20Edge-Latest-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Browser">
   <img src="https://img.shields.io/badge/License-Non--Commercial-red?style=flat-square" alt="License">
-  <img src="https://img.shields.io/badge/version-v1.6.58-success?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-v1.6.59-success?style=flat-square" alt="Version">
 </p>
 
 <p>
@@ -62,6 +62,7 @@
 
 | 日期 | 更新內容 |
 |------|----------|
+| 2026-12-03 08:58:16 | v1.6.59 - 🇻🇳 **面板新增越南語**：管理面板新增 Tiếng Việt（排在語言列表最後，預設仍是簡體中文）；登入頁改為跟隨面板語言並加入同一個語言切換器；六種語言的鍵集合由測試保證一致（越南語翻譯感謝 @mkbyme，PR #18）。 |
 | 2026-12-03 08:49:55 | v1.6.58 - 🔒 **安全更新（請儘快升級）**：修復特定請求下不帶金鑰也能呼叫業務介面的問題（連接埠直接暴露在公網時影響最大，管理介面不受影響）；升級 FastAPI 0.165 / Starlette 1.10；模型測試頁支援單獨設定的管理金鑰（感謝 @itachi114514，PR #17）。 |
 | 2026-11-25 10:52:00 | v1.6.57 - 🩹 **修復模型測試頁直接開啟卡在載入中**：直接開啟或重新整理 #playground 不再卡在載入中；若尚無模型會自動載入一次，已載入則不重置已選，儀表板更新列表時也會保留所選模型。 |
 | 2026-11-25 10:39:00 | v1.6.56 - ⏱️ **真實耗時與測試指標**：修復串流日誌只記開始（2–5ms）錯誤，改記至串流結束並加 ttft_ms，日誌頁同步顯示；模型測試頁顯示思考、首字、字/秒與總耗時、實時等待計時及「不思考（最快）」。實測 gemini-4-neon 不思考約 8 秒、low 4～110 秒，正文輸出約 1 秒，閘道為毫秒級。 |
@@ -71,7 +72,6 @@
 | 2026-10-27 11:41:00 | v1.6.52 - 🎚️ **模型名後綴選思考檔位**：只能填模型名、填不了推理參數的客戶端，寫 gemini-pro@think=high 就能選檔（none / low / medium / high），OpenAI chat、Responses、Anthropic 三個介面通用，後綴優先於請求體裡的思考參數 |
 | 2026-10-27 11:17:00 | v1.6.51 - 🧹 **回答裡不再夾著引用標記**：帶附件或聯網檢索的回答裡，谷歌會插入 [cite_start]、[cite: 1] 這類引用標記（網頁裡顯示成引用小標），過去原樣傳給客戶端（實測帶圖問顏色回「红色[cite: 1]」）；現在串流、非串流都剝掉，串流還會扣住只到一半的標記，[cite: 附錄] 這類正文原樣保留 |
 | 2026-10-27 01:08:00 | v1.6.50 - 🧷 **對標補齊一批小加固**：混合帳號池裡請求落到沒有該模型（如 Argon）的帳號時，改為換號而不是直接報 400；附件上傳遇到網路錯誤或 5xx 自動重試一次，不再靜默丟附件；一次生成多張圖時並發下載；新增 GET /v1/models/{model}（OpenAI SDK 的 models.retrieve）；部署文件的多帳號說明改為 data/accounts.json |
-| 2026-10-26 23:36:00 | v1.6.49 - 🧩 **客戶端相容性一起補齊**：Codex / OpenAI 新版 SDK 發的 developer 訊息（權限、沙箱說明就在裡面）過去在 Gemini 路徑被整段丟掉，現在按 system 拼進提示詞；top_p、stop、response_format、seed 等參數過去被直接丟棄，現在轉給第三方模型和兜底；面板裡加的帳號、面板的兜底開關都存進掛載卷 data/，升級重建容器不再丟；拒答套話再收一句「身为一个语言模型，我没办法提供这方面的帮助。」 |
 
 ---
 
