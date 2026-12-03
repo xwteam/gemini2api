@@ -150,8 +150,8 @@
 
 ### 🖥 Web 管理パネル
 
-- 中国語ビジュアル管理インターフェース、API キー認証
-- 右上コントロールバー：テーマ切り替え、サービス再起動、ログアウト
+- 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Tiếng Việt の 6 言語に対応したビジュアル管理インターフェース（右上で切り替え、ログイン画面も連動）、API キー認証
+- 右上コントロールバー：言語切り替え、テーマ切り替え、サービス再起動、ログアウト
 - ダッシュボード：リアルタイム稼働時間カウンター、QR コードカード（画像ズーム対応）、システム情報（バージョン/Python/OS/メモリ/CPU/PID/モード）、設定管理、アカウント状態概要、利用可能モデルリスト
 - **ホットアップデートリソース**：`api/` ディレクトリ volume マウント、QR コード画像とテキスト設定変更後、ページ更新で即座に反映、コンテナ再構築不要
 - アカウント管理：アカウント追加（Cookie ヘッダー全体を直接貼り付け可能）/削除、ラベルのオンライン編集、個別 Cookie 更新、ヘルスチェック
@@ -761,6 +761,8 @@ PR と Issue を歓迎します。
 また、[@lianjiexu08-ui](https://github.com/lianjiexu08-ui) さんによる [PR #12](https://github.com/xwteam/gemini2api/pull/12)、[#13](https://github.com/xwteam/gemini2api/pull/13)、[#14](https://github.com/xwteam/gemini2api/pull/14) にも感謝します。#12 ではパネルから追加したアカウントがコンテナ再構築後に失われる点が指摘され（v1.6.49 以降アカウントは既定で `data/` に保存されています）、#13 のアカウントラベルのオンライン編集と #14 のアカウント追加時に Cookie ヘッダー全体を直接貼り付けるアイデアを v1.6.55 で実装しました。
 
 さらに、[@itachi114514](https://github.com/itachi114514) さんによる [PR #17](https://github.com/xwteam/gemini2api/pull/17) にも感謝します。管理キー（`ADMIN_API_KEY`）を個別に設定している場合にモデルテストページで 401 が返る問題を修正してくれました。このコミットはそのままマージされ、[v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58) としてリリースされています。
+
+また、[@mkbyme](https://github.com/mkbyme) さんには [PR #18](https://github.com/xwteam/gemini2api/pull/18) でベトナム語（Tiếng Việt）の翻訳を提供していただきました。管理パネルのベトナム語 UI はこの翻訳をベースに、プロジェクト既存の多言語構成に合わせて書き直し、[v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59) でリリースしました。同じ PR で pip-audit により指摘いただいた依存関係の脆弱性は、v1.6.58 のセキュリティ更新にもつながりました。
 
 ---
 

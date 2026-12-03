@@ -151,8 +151,8 @@
 
 ### 🖥 Web 管理面板
 
-- 中文可视化管理界面，API Key 登录认证
-- 右上角控制栏：主题切换、服务重启、登出
+- 可视化管理界面，支持 简体中文 / 繁體中文 / English / 日本語 / 한국어 / Tiếng Việt 六种语言（右上角切换，登录页同步），API Key 登录认证
+- 右上角控制栏：语言切换、主题切换、服务重启、登出
 - 仪表盘：运行时间实时计时、二维码卡片（支持图片放大）、系统信息（版本/Python/OS/内存/CPU/PID/运行模式）、配置管理（轮换策略/并发上限）、账号状态总览、可用模型列表
 - **热更新资源**：`api/` 目录 volume 挂载，二维码图片和文字配置修改后刷新页面即生效，无需重建容器
 - 账号管理：添加账号（可直接粘贴整段 Cookie）/删除账号、在线编辑标签、单独更新 Cookie、健康检测
@@ -944,6 +944,8 @@ Gemini2API 主要由个人维护，欢迎通过代码、文档、修复或 PR �
 同时感谢 [@lianjiexu08-ui](https://github.com/lianjiexu08-ui) 提交的 [PR #12](https://github.com/xwteam/gemini2api/pull/12)、[#13](https://github.com/xwteam/gemini2api/pull/13)、[#14](https://github.com/xwteam/gemini2api/pull/14)：#12 指出了面板添加的账号在容器重建后会丢失的问题（自 v1.6.49 起账号已默认持久化保存至 `data/`），#13 在线编辑账号标签与 #14 添加账号时直接粘贴整段 Cookie 的思路已在 v1.6.55 实现。
 
 感谢 [@itachi114514](https://github.com/itachi114514) 在 [PR #17](https://github.com/xwteam/gemini2api/pull/17) 里修复了单独设置管理密钥（`ADMIN_API_KEY`）时模型测试页返回 401 的问题。该提交已直接合入，并随 [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58) 发布。
+
+感谢 [@mkbyme](https://github.com/mkbyme) 在 [PR #18](https://github.com/xwteam/gemini2api/pull/18) 里提供了越南语（Tiếng Việt）翻译：管理面板的越南语界面以这份翻译为底稿，按项目原有的多语言结构重写后随 [v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59) 发布；他在同一个 PR 里用 pip-audit 指出的依赖漏洞，也促成了 v1.6.58 的安全更新。
 
 ---
 

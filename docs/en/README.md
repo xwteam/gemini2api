@@ -152,8 +152,8 @@ Level parameters per protocol (**no level specified → default level**; a reque
 
 ### 🖥 Web Management Panel
 
-- Chinese visual management interface with API Key authentication
-- Top-right control bar: theme toggle, service restart, logout
+- Visual management interface in six languages (简体中文 / 繁體中文 / English / 日本語 / 한국어 / Tiếng Việt; switch at the top right, the login page follows) with API Key authentication
+- Top-right control bar: language switch, theme toggle, service restart, logout
 - Dashboard: real-time uptime counter, QR code cards (image zoom support), system info (version/Python/OS/memory/CPU/PID/mode), config management, account status overview, available models list
 - **Hot-update resources**: `api/` directory volume mount, QR code images and text config changes take effect on page refresh without container rebuild
 - Account management: add accounts (paste the whole Cookie header directly) / delete accounts, edit labels online, update individual cookies, health checks
@@ -764,6 +764,8 @@ Special thanks to [@Cznorth](https://github.com/Cznorth) for [PR #16](https://gi
 Thanks also to [@lianjiexu08-ui](https://github.com/lianjiexu08-ui) for [PR #12](https://github.com/xwteam/gemini2api/pull/12), [#13](https://github.com/xwteam/gemini2api/pull/13), and [#14](https://github.com/xwteam/gemini2api/pull/14): #12 pointed out that accounts added through the panel were lost after container rebuilds (accounts have been stored under `data/` by default since v1.6.49), and the ideas from #13 (online label editing) and #14 (pasting the full Cookie header when adding an account) have been implemented in v1.6.55.
 
 Thanks to [@itachi114514](https://github.com/itachi114514) for [PR #17](https://github.com/xwteam/gemini2api/pull/17), which fixed the issue where the Playground returned 401 when a separate admin key (`ADMIN_API_KEY`) was configured. This commit was merged directly and released in [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58).
+
+Thanks to [@mkbyme](https://github.com/mkbyme) for the Vietnamese (Tiếng Việt) translation in [PR #18](https://github.com/xwteam/gemini2api/pull/18). The panel's Vietnamese UI is based on it, re-implemented in the project's existing i18n structure and released in [v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59). The dependency advisories he flagged with pip-audit in the same PR also led to the v1.6.58 security update.
 
 ---
 
