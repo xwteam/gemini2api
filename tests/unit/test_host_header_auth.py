@@ -149,3 +149,11 @@ def test_crafted_host_cannot_hide_a_request_from_the_logs(gem_client, app_main):
     r = gem_client.get("/v1/models", headers={**_AUTH, "host": "x/static/?"})
     assert r.status_code == 200
     assert store.records, "这条业务请求应该被记进日志"
+
+
+@pytest.mark.parametrize("ext", ["png", "jpg", "webp", "gif"])
+def test_generated_image_links_do_not_need_a_key(gem_client, ext):
+    """对话接口返回的 /images/<id> 链接由客户端直接渲染，带不了密钥；所有图片格式都要能打开。"""
+    r = gem_client.get(f"/images/{'0' * 32}.{ext}")
+    assert r.status_code != 401, ext          # 图不存在 → 404，但不能是 401
+    assert gem_client.post(f"/images/{'0' * 32}.{ext}").status_code in (401, 405)

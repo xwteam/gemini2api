@@ -45,6 +45,10 @@ def _is_public_path(path: str) -> bool:
         return True
     if path.startswith("/app/") or path.startswith("/components/"):
         return True
+    # 生成图片：对话接口把 {base}/images/<随机 id>.<扩展名> 当可渲染链接直接给客户端，客户端渲染图片时
+    # 带不了密钥。以前靠后缀碰巧放行，只覆盖 .png/.jpg；谷歌回 webp/gif 时存成 .webp/.gif 就会 401。
+    if path.startswith("/images/"):
+        return True
     return False
 
 
