@@ -4,6 +4,30 @@
 
 ---
 
+## [1.6.58] - 2026-12-03
+
+### Security
+
+- 🔒 **修复可绕过 API 密钥的问题（请尽快升级）**：此前在特定请求下，不带密钥也能调用聊天、模型列表等业务接口（管理接口不受影响）。服务端口直接暴露在公网上的部署受影响最大；放在 Caddy、Nginx 等反向代理之后的部署通常会被代理拦下。现在鉴权、请求日志和管理接口的 422 脱敏都只认路由实际匹配的路径。
+- ⬆️ **升级 Web 框架**：FastAPI 0.115.12 → 0.165.0，并显式锁定 Starlette 1.10.0（修复 Starlette 已公开的 7 个安全公告）；python-dotenv 1.1.0 → 1.2.4。curl_cffi 暂保持 0.7.4：它是与谷歌通信的核心库，代码里有多处按 0.7.4 行为写的处理，升级需要单独真机验证；它的重定向 SSRF 公告（CVE-2026-33752）打不到本服务，因为用户给的附件 URL 一律禁止自动跳转、逐跳校验后才跟随。
+- 🛡️ **放行规则更严格**：面板页面和静态资源只放行读请求（GET/HEAD）；业务接口路径即使以 `.js`、`.png` 等后缀结尾也必须带密钥（以前 `GET /v1/models/xxx.js` 不要密钥）；`/admin` 前缀改为整段匹配。
+
+### Fixed
+
+- 🧪 **单独设置 `ADMIN_API_KEY` 时模型测试页不再返回 401**：测试页改走新的管理接口 `POST /admin/playground/chat/completions`（管理密钥鉴权，请求和响应与 `/v1/chat/completions` 相同），普通客户端照旧使用原接口和业务密钥。感谢 [@itachi114514](https://github.com/itachi114514)（[PR #17](https://github.com/xwteam/gemini2api/pull/17)）。
+- 🖼️ **生成图片链接 webp/gif 也能直接打开**：`/images/<id>` 改为按路径前缀免密钥放行。以前只靠 `.png`/`.jpg` 后缀碰巧放行，谷歌返回 webp/gif 时客户端渲染图片会 401。
+
+### Changed
+
+- 🔍 **CI 依赖漏洞审计改为硬门槛**：以前是只报告不拦截（一直在报 Starlette 的漏洞，但整次 CI 仍显示通过）；现在有已知漏洞就失败，并每周一自动检查一次。curl_cffi 那条公告注明理由后豁免。
+- 📦 `docker-compose.yml` 注明：放在反向代理之后时，建议端口改成只绑本机（`"127.0.0.1:5918:5918"`）。
+- 🧹 用量统计接口的 `Query(regex=)` 改为 `pattern=`（新版 FastAPI 已弃用 `regex`）。
+- 🔁 升级 FastAPI 后仍接受不带 `Content-Type` 的 JSON 请求体（新版 FastAPI 默认会拒绝，旧版照常解析），客户端不用改。
+
+### Docs
+
+- 📚 六语言 README、五语言 API.md / DEPLOY.md：补充 `POST /admin/playground/chat/completions`、公网部署安全提示，致谢 @itachi114514。
+
 ## [1.6.57] - 2026-11-25
 
 ### Fixed
