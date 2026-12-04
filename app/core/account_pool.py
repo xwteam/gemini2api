@@ -16,6 +16,7 @@ from app.core.gemini_client import (
 from app.core import keepalive_modes
 from app.core.model_breaker import attempt_fingerprint, model_breaker
 from app.core.access_context import current_bound_account_ids
+from app.config import settings
 from app.core.fallback import is_empty_result
 from app.config import settings
 from app.core.usage_metrics import live_metrics
@@ -1360,10 +1361,31 @@ class AccountPool:
             self._check_pinned_account(account_id)
             tried.update({a.id for a in self._accounts if a.id != account_id})
         last_err = None
+        last_reply_account = None   # 最后一次拒答套话出自哪个账号
+        reply_retried = False       # 同账号拒答重试整个请求只做一次（防真拒答死循环）
         while True:
             try:
                 account = await self.acquire(exclude=tried if tried else None)
             except RuntimeError:
+                # 拒答套话的同账号兜底重试：换号穷尽（单账号池是常态）时，唯一出路是
+                # 同账号立即再试一次。拒答多半是超长重结构 prompt 的概率性 hiccup
+                # （Gemini 网页原话 "a hiccup from how long and heavily structured the
+                # previous prompt was"），不是账号健康问题——重试一次通过率可观。
+                if (settings.reply_retry_single_account
+                        and isinstance(last_err, GeminiFailureReply) and last_reply_account is not None
+                        and not reply_retried):
+                    reply_retried = True
+                    # 冷却语义保留（拒答后该账号照常冷却，保护它不被继续打）；
+                    # 「换号穷尽后的同账号重试」是唯一例外：清掉这一次的冷却、
+                    # 给账号一次立即重试的机会——重试若仍拒答，会走失败路径重新冷却。
+                    for acc in self._accounts:
+                        if acc.id == last_reply_account:
+                            acc.cooldown_until = 0.0
+                            break
+                    tried.discard(last_reply_account)
+                    logger.warning(f"Account {last_reply_account} replied with a canned failure; "
+                                   f"no account left to fail over to, retrying the same account once")
+                    continue
                 # 没有（更多）账号可用：抛出最后一次可重试错误（若有），否则抛 acquire 的错
                 if last_err is not None:
                     self._raise_busy_if_model_holders_wait(last_err, model, tried)
@@ -1407,10 +1429,16 @@ class AccountPool:
                 # 换号分支与 _release_failed 分支都要记（规格 I.1），所以记在分叉之前
                 self._breaker_failure(model, prompt, conversation_id, attempt_started, e)
                 if _is_retryable(e):
-                    # 可重试：5xx 冷却该账号、401/403 标 expired，换下一个账号重试
+                    # 可重试：5xx 冷却该账号、401/403 标 expired，换下一个账号重试。
+                    # 拒答套话（GeminiFailureReply，502）例外：它是 prompt 触发的 hiccup、
+                    # 不是账号健康问题，冷却唯一账号反而惩罚后续无关请求——不计冷却，
+                    # 让同账号重试（见上方 acquire 的兜底）与下个请求能立刻进行。
                     last_err = e
+                    if isinstance(e, GeminiFailureReply):
+                        last_reply_account = account.id
                     tried.add(account.id)
-                    await self.release(account, success=False, cooldown=_is_5xx(e), error=_error_summary(e))
+                    await self.release(account, success=False, cooldown=_is_5xx(e),
+                                       error=_error_summary(e))
                     released = True
                     if isinstance(e, HTTPStatusError) and e.status_code in (401, 403):
                         account.status = AccountStatus.EXPIRED
@@ -1439,10 +1467,28 @@ class AccountPool:
             self._check_pinned_account(account_id)
             tried.update({a.id for a in self._accounts if a.id != account_id})
         last_err = None
+        last_reply_account = None   # 最后一次拒答套话出自哪个账号
+        reply_retried = False       # 同账号拒答重试整个请求只做一次
         while True:
             try:
                 account = await self.acquire(exclude=tried if tried else None)
             except RuntimeError:
+                # 拒答套话的同账号兜底重试（同非流式 generate 的注释）：换号穷尽时，
+                # 拒答多半是超长重结构 prompt 的概率性 hiccup，同账号再试一次胜于直接 502。
+                if (settings.reply_retry_single_account
+                        and isinstance(last_err, GeminiFailureReply) and last_reply_account is not None
+                        and not reply_retried):
+                    reply_retried = True
+                    # 同非流式 generate 的注释：冷却语义保留，重试例外地清掉这一次的冷却。
+                    for acc in self._accounts:
+                        if acc.id == last_reply_account:
+                            acc.cooldown_until = 0.0
+                            break
+                    tried.discard(last_reply_account)
+                    logger.warning(f"Account {last_reply_account} replied with a canned failure "
+                                   f"before first chunk; no account left to fail over to, "
+                                   f"retrying the same account once")
+                    continue
                 if last_err is not None:
                     self._raise_busy_if_model_holders_wait(last_err, model, tried)
                     raise last_err
@@ -1512,8 +1558,11 @@ class AccountPool:
                 # 只有「还没吐任何内容」+「可重试」+「还有别的账号」才 failover
                 if _is_retryable(e) and not emitted_any:
                     last_err = e
+                    if isinstance(e, GeminiFailureReply):
+                        last_reply_account = account.id
                     tried.add(account.id)
-                    await self.release(account, success=False, cooldown=_is_5xx(e), error=_error_summary(e))
+                    await self.release(account, success=False, cooldown=_is_5xx(e),
+                                       error=_error_summary(e))
                     released = True
                     if isinstance(e, HTTPStatusError) and e.status_code in (401, 403):
                         account.status = AccountStatus.EXPIRED

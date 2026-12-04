@@ -172,6 +172,12 @@ class Settings(BaseSettings):
     # 线上实测）。整段正文规范化后**恰好等于**其中一条才算失败（换号 / 兜底），包含、前缀都不算。
     # 运维在别的语言 / 别的措辞上抓到样本时往这里加。见 gemini_client.is_generic_failure_reply。
     gemini_failure_replies: str = ""
+    # 换号穷尽（单账号池是常态）时，拒答套话（超长重结构 prompt 的概率性 hiccup，Gemini
+    # 网页原话 "a hiccup from how long and heavily structured the previous prompt was"）
+    # 是否允许同账号立即重试一次。默认关＝维持「不在同账号快速重试」的既有行为；
+    # 单账号部署在 agent 首轮大 prompt 场景打开可显著降低任务启动失败率
+    #（重试仅一次，仍拒则按原路径报 502）。
+    reply_retry_single_account: bool = False
     # 对话的生成超时，按模型族分层（秒）。形如 "flash-lite=60,flash=120,pro=300"。
     # 留空=用代码里的默认分层（flash-lite 60 / flash 120 / pro 300 / carbon 300）。
     # carbon 是网页 4 Carbon（11-24 前叫 4 Argon，同一个模型）；旧配置写的 argon=… 等同 carbon=…。
