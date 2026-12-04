@@ -167,6 +167,37 @@ def test_responses_stream_with_tools_buffers_and_emits_function_call_done(gem_cl
     assert "response.completed" in body
 
 
+def test_responses_stream_with_tools_emits_text_delta_for_text_status_json(gem_client, monkeypatch):
+    """带 tools 的流式走 buffered：模型按工具协议回 {"status":"text"} 的 JSON。
+    官方 Responses 语义里客户端只认 output_text.delta 累积正文——buffered 整段产出
+    必须补发一次全量 delta，否则只认 delta 的客户端（Magpie 等）正文为空并报
+    「must contain either output text or tool calls」（done 事件里的 text 它们不读）。"""
+    import json as _json
+    import app.routers.responses as rr
+
+    reply = '```json\n{"status": "text", "content": "你好！有什么我可以帮你的吗？"}\n```'
+
+    async def fake_generate(prompt, model, conversation_id="", attachments=None,
+                            gem_id=None, account_id=None, extended_thinking=False):
+        return {"text": reply, "conversation_id": "", "images": []}
+
+    monkeypatch.setattr(rr.gemini_client, "generate", fake_generate)
+    with gem_client.stream("POST", "/v1/responses", json={
+        "model": "gemini-pro", "input": "你好", "stream": True,
+        "tools": [{"type": "function", "name": "read_file", "description": "d",
+                   "parameters": {"type": "object", "properties": {}}}],
+    }, headers=_AUTH) as r:
+        body = "".join(r.iter_text())
+
+    assert "response.output_text.delta" in body
+    delta_payloads = [ln.split("data: ", 1)[1] for ln in body.splitlines()
+                      if ln.startswith("data: ") and '"response.output_text.delta"' in ln]
+    deltas = [_json.loads(p)["delta"] for p in delta_payloads]
+    assert "".join(deltas) == "你好！有什么我可以帮你的吗？"
+    assert "response.output_text.done" in body
+    assert "response.completed" in body
+
+
 def test_responses_sends_native_tool_history_to_thirdparty(gem_client, monkeypatch):
     """第三方收到的是 OpenAI 原生的 assistant.tool_calls + 带 tool_call_id 的 tool 消息（v1.6.48）。"""
     from fastapi.responses import JSONResponse
