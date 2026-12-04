@@ -83,7 +83,7 @@ def test_single_account_replies_once_then_recovers():
     async def _run():
         return await pool.generate("记住暗号:红隼号999", "test-reply-retry-model")
 
-    result = asyncio.get_event_loop().run_until_complete(_run())
+    result = asyncio.run(_run())
     assert client.calls == 2
     assert result["text"] == "好的，这是回答"
 
@@ -96,9 +96,8 @@ def test_single_account_reply_twice_gives_up_cleanly():
     async def _run():
         return await pool.generate("测试", "test-reply-retry-model")
 
-    loop = asyncio.get_event_loop()
     try:
-        loop.run_until_complete(_run())
+        asyncio.run(_run())
         raise AssertionError("应当抛出拒答错误")
     except GeminiFailureReply:
         pass
@@ -123,6 +122,6 @@ def test_two_accounts_both_refuse_then_same_account_retry_recovers():
     async def _run():
         return await pool.generate("测试", "test-reply-retry-model")
 
-    result = asyncio.get_event_loop().run_until_complete(_run())
+    result = asyncio.run(_run())
     assert a.calls + b.calls == 3   # 两账号各拒一次 + 同账号重试一次成功
     assert result["text"] in ("A 的回答", "B 的回答")
