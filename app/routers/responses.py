@@ -11,7 +11,9 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from app.config import settings
 from app.core.request_timing import responses_has_content, track_first_content
 from app.core.account_pool import account_pool as gemini_client
-from app.core.access_context import ensure_model_allowed, record_token_usage
+from app.core.access_context import ensure_model_allowed, record_token_usage, scoped_conversation_id
+from app.core.conversation_store import conversation_store
+from app.core.conversation_fingerprint import history_hashes, resume_delta
 from app.core.gemini_client import (classify_error,
                                     is_timeout_error, parse_effort_request, resolve_thinking,
                                     split_think_suffix)
@@ -20,8 +22,8 @@ from app.core.responses_protocol import (
 )
 from app.core.thinking_stream import HiddenThoughts, drop_thought_events
 from app.core.stream import iter_with_keepalive, SSE_KEEPALIVE_FRAME, sse_keepalive_during
-from app.routers.openai import _images_to_markdown
-from app.utils.tools import build_tool_prompt, parse_tool_response_with_retry, estimate_tokens
+from app.routers.openai import _images_to_markdown, _resume_target
+from app.utils.tools import build_tool_prompt, build_tool_reminder, parse_tool_response_with_retry, estimate_tokens
 from app.utils.prompt import build_prompt_from_messages, extract_attachments
 
 logger = logging.getLogger(__name__)
@@ -98,6 +100,62 @@ async def _build_output_items(text: str, has_tools: bool, regenerate=None) -> tu
     return output, text
 
 
+async def _implicit_resume_lookup(messages_raw: list[dict], resolved_model: str,
+                                  gem_account_id: str | None):
+    """隐式续接查找（指纹与安全语义见 app/core/conversation_fingerprint.py）。
+
+    agent 客户端（Codex / 经网关的 Antigravity 等）不带本服务的 conversation_id，
+    只按协议每轮重发全量历史；这里把历史变成哈希链，命中已存会话时返回
+    (conv, 续接参数, 钉回账号, 增量文本, 增量消息列表)，调用方只发增量、接同一上游
+    Gemini 会话。Gem 绑定账号的场景跳过（Gem 优先级更高）；模型变了不续接（网页会话绑定模型）。
+    未命中返回 (None, "", gem_account_id, "", [])，调用方保持全量历史新开会话的现行行为。
+    """
+    conv = None
+    hashes = history_hashes(messages_raw)
+    if hashes and gem_account_id is None:
+        conv = await conversation_store.find_implicit_resume(
+            messages_raw, hashes, scoped_conversation_id("implicit_"))
+        if conv is not None and conv.model != resolved_model:
+            conv = None
+    if conv is None:
+        logger.info(f"implicit resume: no match for {len(messages_raw)}-message history; "
+                    f"starting a new upstream conversation")
+        return None, "", gem_account_id, "", []
+    resume_meta, pinned = _resume_target(conv, gem_account_id, None)
+    if not resume_meta:
+        return None, "", gem_account_id, "", []
+    delta_text = resume_delta(conv.request_hashes, messages_raw)
+    if not delta_text:
+        return None, "", gem_account_id, "", []
+    delta_messages = messages_raw[len(conv.request_hashes):]
+    return conv, resume_meta, pinned, delta_text, delta_messages
+
+
+async def _save_implicit_session(conv, model: str, new_cid: str, account_id: str,
+                                 messages_raw: list[dict]) -> None:
+    """生成成功后落隐式续接点：更新命中会话的续接参数与本轮指纹，或新建隐式会话。
+
+    生成失败 / 回空的调用点不落（旧续接点保留：下一轮匹配上旧会话继续接它）。
+    隐式会话 id 收进当前访问密钥的命名空间（scoped_conversation_id），跨 key 不串。
+    """
+    if not new_cid:
+        logger.info(f"implicit resume: upstream returned no conversation id; skip saving")
+        return
+    hashes = history_hashes(messages_raw)
+    if not hashes:
+        logger.info(f"implicit resume: history fingerprint render failed; skip saving")
+        return
+    if conv is None:
+        conv = await conversation_store.create(
+            scoped_conversation_id("implicit_" + uuid.uuid4().hex[:16]), model)
+    conv.gemini_conv_id = new_cid
+    conv.account_id = account_id or ""
+    conv.request_hashes = hashes
+    await conversation_store.update(conv)
+    logger.info(f"implicit resume: saved continuation point {conv.id} -> {new_cid} "
+                f"({len(hashes)} history hashes, account {conv.account_id or '-'})")
+
+
 @router.post("/responses")
 async def create_response(request: Request):
     body = await request.json()
@@ -165,26 +223,47 @@ async def create_response(request: Request):
         return _error(400, f"Model '{model}' is not a Gemini model and has no third-party "
                           f"entry configured", param="model")
 
-    prompt = build_prompt_from_messages(messages_raw)
+    # 隐式续接：按哈希前缀自动钉回上一轮的上游 Gemini 会话，只发增量（见
+    # _implicit_resume_lookup）。命中时增量作为用户消息，附一段**轻量**工具协议提醒
+    # （build_tool_reminder，几百字节）——长会话后模型对会话开头注入的完整协议遵循度
+    # 会衰减到失效（2026-12-04 真机：模型声称「没有工具权限」拒绝按协议回 tool_use），
+    # 锚点把注意力拉回；完整参数 schema 只在新会话首轮注入一份，续接轮重复会撑爆
+    # 会话上下文。附件只传增量消息里的（历史附件已在会话里，重传会造成同名文件
+    # 新旧版本混在会话中）。
+    implicit_conv, resume_meta, pinned_account, resume_delta_text, delta_messages = \
+        await _implicit_resume_lookup(messages_raw, resolved_model, gem_account_id)
+    if resume_meta:
+        prompt = resume_delta_text
+        attachments = extract_attachments(delta_messages)
+    else:
+        implicit_conv = None
+        prompt = build_prompt_from_messages(messages_raw)
+        attachments = extract_attachments(messages_raw)
     has_tools = bool(tools_raw)
     if has_tools:
-        prompt = build_tool_prompt(prompt, tools_raw, tool_choice)
-    attachments = extract_attachments(messages_raw)
+        if resume_meta:
+            reminder = build_tool_reminder(tools_raw, tool_choice)
+            if reminder:
+                prompt = reminder + "\n\n" + prompt
+        else:
+            prompt = build_tool_prompt(prompt, tools_raw, tool_choice)
 
     if stream:
         return StreamingResponse(
             track_first_content(
                 _stream_gemini_response(request, prompt, resolved_model, has_tools, attachments,
                                         gem_id, gem_account_id, request_params, extended_thinking,
-                                        show_thinking),
+                                        show_thinking,
+                                        implicit_conv=implicit_conv, resume_meta=resume_meta,
+                                        pinned_account=pinned_account, messages_raw=messages_raw),
                 responses_has_content),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
     try:
-        result = await gemini_client.generate(prompt, resolved_model, "", attachments,
-                                              gem_id=gem_id, account_id=gem_account_id,
+        result = await gemini_client.generate(prompt, resolved_model, resume_meta, attachments,
+                                              gem_id=gem_id, account_id=pinned_account,
                                               extended_thinking=extended_thinking)
     except Exception as e:
         # 扩展思维链路径失败：先原样退回非思维链重试一次（同 chat/completions 的兜底策略）。
@@ -193,8 +272,8 @@ async def create_response(request: Request):
             logger.warning(f"extended-thinking request failed, retrying normal: {e}")
             show_thinking = False   # 这一轮确实没思考
             try:
-                result = await gemini_client.generate(prompt, resolved_model, "", attachments,
-                                                      gem_id=gem_id, account_id=gem_account_id,
+                result = await gemini_client.generate(prompt, resolved_model, resume_meta, attachments,
+                                                      gem_id=gem_id, account_id=pinned_account,
                                                       extended_thinking=False)
             except Exception as e2:
                 return _generation_error(e2)
@@ -208,11 +287,14 @@ async def create_response(request: Request):
         md = _images_to_markdown(gen_images, request)
         text = (md + "\n" + text.strip()) if text.strip() else md
     async def _regenerate_for_tools() -> str:
-        r = await gemini_client.generate(prompt, resolved_model, "", attachments,
-                                         gem_id=gem_id, account_id=gem_account_id,
+        r = await gemini_client.generate(prompt, resolved_model, resume_meta, attachments,
+                                         gem_id=gem_id, account_id=pinned_account,
                                          extended_thinking=extended_thinking)
         return r.get("text", "")
 
+    await _save_implicit_session(implicit_conv, resolved_model,
+                                 result.get("conversation_id", ""),
+                                 result.get("account_id") or "", messages_raw)
     output, _ = await _build_output_items(text, has_tools, _regenerate_for_tools)
     thoughts = result.get("thoughts") or ""
     if show_thinking and thoughts:
@@ -239,7 +321,8 @@ def _record_usage(model: str, prompt: str, text: str, thoughts: str = "") -> Non
 
 async def _stream_gemini_response(request, prompt, model, has_tools, attachments, gem_id,
                                   gem_account_id, request_params, extended_thinking=False,
-                                  show_thinking=False):
+                                  show_thinking=False, implicit_conv=None, resume_meta="",
+                                  pinned_account=None, messages_raw=None):
     response_id = new_response_id()
     enc = ResponsesStreamEncoder(response_id, model, request_params)
     yield enc.created()
@@ -249,8 +332,8 @@ async def _stream_gemini_response(request, prompt, model, has_tools, attachments
         # 只有工具调用才走非流式收集（同 openai.py 的 buffered 门禁）：tool_calls 必须拿到
         # 完整 JSON 才能解析。附件不再挡在这里（底层 generate_stream 本就先上传附件再对话）。
         # Codex CLI 恒带 tools，这条分支必走——generate() 阻塞期间必须有心跳，否则首字节超时。
-        gen_task = asyncio.create_task(gemini_client.generate(prompt, model, "", attachments,
-                                                              gem_id=gem_id, account_id=gem_account_id,
+        gen_task = asyncio.create_task(gemini_client.generate(prompt, model, resume_meta, attachments,
+                                                              gem_id=gem_id, account_id=pinned_account,
                                                               extended_thinking=extended_thinking))
         try:
             async for ping in sse_keepalive_during(gen_task):
@@ -267,8 +350,8 @@ async def _stream_gemini_response(request, prompt, model, has_tools, attachments
             if extended_thinking and not is_timeout_error(e):
                 logger.warning(f"extended-thinking stream(buffered) failed, retrying normal: {e}")
                 try:
-                    result = await gemini_client.generate(prompt, model, "", attachments,
-                                                          gem_id=gem_id, account_id=gem_account_id,
+                    result = await gemini_client.generate(prompt, model, resume_meta, attachments,
+                                                          gem_id=gem_id, account_id=pinned_account,
                                                           extended_thinking=False)
                 except Exception as e2:
                     yield _stream_failed(enc, e2)
@@ -284,8 +367,8 @@ async def _stream_gemini_response(request, prompt, model, has_tools, attachments
             text = (md + "\n" + text.strip()) if text.strip() else md
         # 此处只发过 created/in_progress/keepalive，还没发任何 output 块，重试是安全的。
         async def _regenerate_for_tools() -> str:
-            r = await gemini_client.generate(prompt, model, "", attachments,
-                                             gem_id=gem_id, account_id=gem_account_id,
+            r = await gemini_client.generate(prompt, model, resume_meta, attachments,
+                                             gem_id=gem_id, account_id=pinned_account,
                                              extended_thinking=extended_thinking)
             return r.get("text", "")
 
@@ -314,6 +397,8 @@ async def _stream_gemini_response(request, prompt, model, has_tools, attachments
                 full_text = item["content"][0]["text"]
                 for frame in enc.text_message_end(msg_id, idx, full_text):
                     yield frame
+        await _save_implicit_session(implicit_conv, model, result.get("conversation_id", ""),
+                                     result.get("account_id") or "", messages_raw)
         usage = {"input_tokens": estimate_tokens(prompt), "output_tokens": estimate_tokens(text)}
         _record_usage(model, prompt, text, thoughts)
         completed_output = output
@@ -331,12 +416,14 @@ async def _stream_gemini_response(request, prompt, model, has_tools, attachments
     final_images = []
     thoughts = ""
     streamed_any = False
+    final_conv_id = ""
+    final_account_id = ""
     # 这条路径不逐帧转发思考（只在收尾的 reasoning 项里给出 final.thoughts），所以 thoughts
     # 事件一律在 iter_with_keepalive 之前滤掉：思考期间对保活计时器就是静默，到点照发保活帧。
     # 否则上游每隔几秒一个 thoughts 事件，整段思考期间一个保活帧都不发（见 thinking_stream）。
     upstream = drop_thought_events(
-        gemini_client.generate_stream(prompt, model, "", attachments,
-                                      gem_id=gem_id, account_id=gem_account_id,
+        gemini_client.generate_stream(prompt, model, resume_meta, attachments,
+                                      gem_id=gem_id, account_id=pinned_account,
                                       extended_thinking=extended_thinking),
         HiddenThoughts())
     try:
@@ -359,14 +446,16 @@ async def _stream_gemini_response(request, prompt, model, has_tools, attachments
                 full_text = final_text
                 final_images = evt.get("images") or []
                 thoughts = evt.get("thoughts") or ""
+                final_conv_id = evt.get("conversation_id", "") or ""
+                final_account_id = evt.get("account_id", "") or ""
     except Exception as e:
         # 扩展思维链路径失败且尚未流出任何内容：退回非流式非思维链重试一次（超时不退回）
         if extended_thinking and not streamed_any and not is_timeout_error(e):
             logger.warning(f"extended-thinking stream failed, retrying normal: {e}")
             # 重试是一整轮非流式生成：用 task + keepalive 续心跳，别制造一段死寂
             retry_task = asyncio.create_task(gemini_client.generate(
-                prompt, model, "", attachments,
-                gem_id=gem_id, account_id=gem_account_id, extended_thinking=False))
+                prompt, model, resume_meta, attachments,
+                gem_id=gem_id, account_id=pinned_account, extended_thinking=False))
             try:
                 async for ping in sse_keepalive_during(retry_task):
                     yield ping
@@ -392,6 +481,8 @@ async def _stream_gemini_response(request, prompt, model, has_tools, attachments
         md = _images_to_markdown(final_images, request)
         full_text = (md + "\n" + full_text.strip()) if full_text.strip() else md
 
+    await _save_implicit_session(implicit_conv, model, final_conv_id,
+                                 final_account_id, messages_raw)
     for frame in enc.text_message_end(msg_id, 0, full_text):
         yield frame
     output = [{"id": msg_id, "type": "message", "role": "assistant", "status": "completed",

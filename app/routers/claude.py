@@ -26,9 +26,10 @@ from app.models.claude import (
     ClaudeModelInfo, ClaudeModelList,
 )
 from app.routers.openai import _images_to_markdown
-from app.utils.tools import build_tool_prompt, parse_tool_response_with_retry, estimate_tokens, is_image_generation_intent
+from app.utils.tools import build_tool_prompt, build_tool_reminder, parse_tool_response_with_retry, estimate_tokens, is_image_generation_intent
 from app.utils.prompt import build_prompt_from_messages, extract_attachments, last_user_text
 from app.core.limiter import limiter, dynamic_rate_limit, rate_limit_exempt
+from app.routers.responses import _implicit_resume_lookup, _save_implicit_session
 
 logger = logging.getLogger(__name__)
 
@@ -175,6 +176,19 @@ async def create_message(req: ClaudeRequest, request: Request):
             gem_account_id = gem_info.get("account_id") or None
             resolved_model = gem_info.get("base_model") or "gemini-pro"
 
+    # 隐式续接（同 responses.py，指纹与安全语义见 app/core/conversation_fingerprint.py）：
+    # Claude Code 不带会话 id、每轮重发全量历史，按渲染哈希前缀自动钉回上一轮的上游
+    # Gemini 会话、只发增量；命中时附轻量工具协议提醒（长会话后模型对开头注入的完整
+    # 协议遵循度会衰减失效；完整 schema 只在新会话首轮注入，续接轮重复会撑爆上下文）、
+    # 附件只传增量消息里的（历史附件已在会话里）。
+    implicit_conv, resume_meta, pinned_account, resume_delta_text, delta_messages = \
+        await _implicit_resume_lookup(messages_raw, resolved_model, gem_account_id)
+    if resume_meta:
+        prompt = resume_delta_text
+        attachments = extract_attachments(delta_messages)
+    else:
+        implicit_conv = None
+
     ensure_model_allowed(req.model, resolved_model)
 
     # thinking（+ output_config.effort）→ 思考档位（与 /v1/chat/completions 的 reasoning_effort
@@ -212,14 +226,21 @@ async def create_message(req: ClaudeRequest, request: Request):
                 choice = {"function": {"name": req.tool_choice.get("name", "")}}
             else:
                 choice = tc_type
-        prompt = build_tool_prompt(prompt, tools_raw, choice)
+        if resume_meta:
+            reminder = build_tool_reminder(tools_raw, choice)
+            if reminder:
+                prompt = reminder + "\n\n" + prompt
+        else:
+            prompt = build_tool_prompt(prompt, tools_raw, choice)
 
     if req.stream:
         return StreamingResponse(
             track_first_content(
                 _stream_claude(prompt, resolved_model, has_tools, attachments, req.model, gem_id,
                                gem_account_id, request=request, extended_thinking=extended_thinking,
-                               show_thinking=show_thinking),
+                               show_thinking=show_thinking,
+                               implicit_conv=implicit_conv, resume_meta=resume_meta,
+                               pinned_account=pinned_account, messages_raw=messages_raw),
                 claude_has_content),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
@@ -227,8 +248,8 @@ async def create_message(req: ClaudeRequest, request: Request):
 
     result = None
     try:
-        result = await gemini_client.generate(prompt, resolved_model, "", attachments,
-                                              gem_id=gem_id, account_id=gem_account_id,
+        result = await gemini_client.generate(prompt, resolved_model, resume_meta, attachments,
+                                              gem_id=gem_id, account_id=pinned_account,
                                               extended_thinking=extended_thinking)
     except GENERATION_ERRORS as e:
         err = e
@@ -242,8 +263,8 @@ async def create_message(req: ClaudeRequest, request: Request):
             extended_thinking = False
             show_thinking = False
             try:
-                result = await gemini_client.generate(prompt, resolved_model, "", attachments,
-                                                      gem_id=gem_id, account_id=gem_account_id)
+                result = await gemini_client.generate(prompt, resolved_model, resume_meta, attachments,
+                                                      gem_id=gem_id, account_id=pinned_account)
             except GENERATION_ERRORS as e2:
                 err = e2
         if result is None:
@@ -257,11 +278,14 @@ async def create_message(req: ClaudeRequest, request: Request):
 
     text = result.get("text", "")
     msg_id = f"msg_{uuid.uuid4().hex[:24]}"
+    await _save_implicit_session(implicit_conv, resolved_model,
+                                 result.get("conversation_id", ""),
+                                 result.get("account_id") or "", messages_raw)
 
     if has_tools:
         async def _regenerate_for_tools() -> str:
-            r = await gemini_client.generate(prompt, resolved_model, "", attachments,
-                                             gem_id=gem_id, account_id=gem_account_id)
+            r = await gemini_client.generate(prompt, resolved_model, resume_meta, attachments,
+                                             gem_id=gem_id, account_id=pinned_account)
             return r.get("text", "")
 
         parsed = await parse_tool_response_with_retry(text, _regenerate_for_tools)
@@ -327,7 +351,7 @@ async def count_tokens(req: ClaudeRequest):
     return {"input_tokens": count}
 
 
-async def _stream_claude(prompt: str, model: str, has_tools: bool, attachments=None, display_model: str = "", gem_id=None, account_id=None, request=None, extended_thinking=False, show_thinking=False) -> AsyncGenerator[str, None]:
+async def _stream_claude(prompt: str, model: str, has_tools: bool, attachments=None, display_model: str = "", gem_id=None, account_id=None, request=None, extended_thinking=False, show_thinking=False, implicit_conv=None, resume_meta="", pinned_account=None, messages_raw=None) -> AsyncGenerator[str, None]:
     msg_id = f"msg_{uuid.uuid4().hex[:24]}"
     model_name = display_model or model
 
@@ -338,7 +362,9 @@ async def _stream_claude(prompt: str, model: str, has_tools: bool, attachments=N
     if has_tools:
         async for sse in _stream_claude_buffered(prompt, model, has_tools, attachments, msg_id, model_name, gem_id, account_id,
                                                  request=request, extended_thinking=extended_thinking,
-                                                 show_thinking=show_thinking):
+                                                 show_thinking=show_thinking,
+                                                 implicit_conv=implicit_conv, resume_meta=resume_meta,
+                                                 pinned_account=pinned_account, messages_raw=messages_raw):
             yield sse
         return
 
@@ -398,9 +424,11 @@ async def _stream_claude(prompt: str, model: str, has_tools: bool, attachments=N
 
     full_text = ""
     final_images = []
+    final_conv_id = ""
+    final_account_id = ""
     streamed_text = False   # 是否已经发出过正文增量（决定失败时还能不能退回重试）
-    upstream = gemini_client.generate_stream(prompt, model, "", attachments,
-                                             gem_id=gem_id, account_id=account_id,
+    upstream = gemini_client.generate_stream(prompt, model, resume_meta, attachments,
+                                             gem_id=gem_id, account_id=pinned_account,
                                              extended_thinking=extended_thinking)
     if not show_thinking:
         upstream = drop_thought_events(upstream, hidden)
@@ -510,6 +538,8 @@ async def _stream_claude(prompt: str, model: str, has_tools: bool, attachments=N
                 else:
                     full_text = final_text
                 final_images = evt.get("images") or []
+                final_conv_id = evt.get("conversation_id", "") or ""
+                final_account_id = evt.get("account_id", "") or ""
     except Exception as e:
         failure = e
     else:
@@ -523,8 +553,8 @@ async def _stream_claude(prompt: str, model: str, has_tools: bool, attachments=N
         # 不传参流式请求会变成硬失败。重试期间用 task + keepalive 续心跳。
         logger.warning(f"extended-thinking stream failed, retrying normal: {failure}")
         retry_task = asyncio.create_task(gemini_client.generate(
-            prompt, model, "", attachments,
-            gem_id=gem_id, account_id=account_id, extended_thinking=False))
+            prompt, model, resume_meta, attachments,
+            gem_id=gem_id, account_id=pinned_account, extended_thinking=False))
         try:
             async for ping in sse_keepalive_during(retry_task):
                 yield ping
@@ -541,6 +571,8 @@ async def _stream_claude(prompt: str, model: str, has_tools: bool, attachments=N
             failure = None
             full_text = result.get("text", "") or ""
             final_images = result.get("images") or []
+            final_conv_id = result.get("conversation_id", "") or ""
+            final_account_id = result.get("account_id", "") or ""
             if full_text:
                 for frame in _ensure_text_open():
                     yield frame
@@ -601,6 +633,8 @@ async def _stream_claude(prompt: str, model: str, has_tools: bool, attachments=N
             "delta": {"type": "text_delta", "text": full_text},
         })
 
+    await _save_implicit_session(implicit_conv, model, final_conv_id,
+                                 final_account_id, messages_raw)
     _record_usage(model, prompt, full_text,
                   {"thoughts": emitted_thoughts if show_thinking else hidden.text})
 
@@ -619,14 +653,14 @@ async def _stream_claude(prompt: str, model: str, has_tools: bool, attachments=N
     yield _claude_sse({"type": "message_stop"})
 
 
-async def _stream_claude_buffered(prompt: str, model: str, has_tools: bool, attachments, msg_id: str, display_model: str = "", gem_id=None, account_id=None, request=None, extended_thinking=False, show_thinking=False) -> AsyncGenerator[str, None]:
+async def _stream_claude_buffered(prompt: str, model: str, has_tools: bool, attachments, msg_id: str, display_model: str = "", gem_id=None, account_id=None, request=None, extended_thinking=False, show_thinking=False, implicit_conv=None, resume_meta="", pinned_account=None, messages_raw=None) -> AsyncGenerator[str, None]:
     """非流式收集 + 切片：用于有工具调用/附件的场景。"""
     model_name = display_model or model
     # 思考路径失败时在同一个 task 里退回不思考重试一次（keepalive 照常覆盖）。退回后
     # 结果里没有思考，_thinking_blocks 自然为空。
     gen_task = asyncio.create_task(generate_with_thinking_fallback(
-        gemini_client, prompt, model, "", attachments,
-        gem_id=gem_id, account_id=account_id, extended_thinking=extended_thinking))
+        gemini_client, prompt, model, resume_meta, attachments,
+        gem_id=gem_id, account_id=pinned_account, extended_thinking=extended_thinking))
     try:
         async for ping in sse_keepalive_during(gen_task):
             yield ping
@@ -647,6 +681,9 @@ async def _stream_claude_buffered(prompt: str, model: str, has_tools: bool, atta
         return
 
     text = result.get("text", "")
+    # 生成成功，落隐式续接点（工具调用/文本两个收尾分支共用这一个点，见 responses.py 同名逻辑）
+    await _save_implicit_session(implicit_conv, model, result.get("conversation_id", ""),
+                                 result.get("account_id") or "", messages_raw)
     # thinking 块（若有）恒占 index 0，后面所有块的索引整体 +1。
     # 不回传思考时 thinking_blocks 为空、base 为 0，帧序列与改动前逐字节一致。
     thinking_blocks = _thinking_blocks(result, show_thinking)
@@ -673,8 +710,8 @@ async def _stream_claude_buffered(prompt: str, model: str, has_tools: bool, atta
     if has_tools:
         # message_start 已发出，但还没发任何 content 块，此处重试是安全的。
         async def _regenerate_for_tools() -> str:
-            r = await gemini_client.generate(prompt, model, "", attachments,
-                                             gem_id=gem_id, account_id=account_id)
+            r = await gemini_client.generate(prompt, model, resume_meta, attachments,
+                                             gem_id=gem_id, account_id=pinned_account)
             return r.get("text", "")
 
         # 畸形工具 JSON 的重试要再跑一整轮上游 generate()——message_start 已经发出、

@@ -145,6 +145,47 @@ def maybe_image_generation_intent(text: str) -> bool:
     return has_noun and has_verb
 
 
+def build_tool_reminder(tools: list[dict], tool_choice=None) -> str:
+    """续接轮的**轻量**工具协议重申（几百字节）。
+
+    长会话（几十轮、跨小时）之后，模型对会话开头注入的完整文字协议的遵循度会衰减到
+    失效（2026-12-04 真机：6 小时后续接轮模型声称「没有文件读写权限 / 工具配额用完」
+    而拒绝按协议回 tool_use）。每轮带一行锚点把注意力拉回协议即可——**完整参数
+    schema 只在会话首轮注入一份**，绝不在续接轮重复，否则几十轮续接后 Gemini 网页
+    会话上下文会被协议副本撑爆。
+    """
+    names = []
+    for tool in tools or []:
+        if isinstance(tool, dict):
+            fn = tool.get("function") if isinstance(tool.get("function"), dict) else tool
+            if isinstance(fn, dict) and fn.get("name"):
+                names.append(fn["name"])
+    if not names:
+        return ""
+
+    choice_instruction = ""
+    if tool_choice == "required":
+        choice_instruction = " You MUST use one of the available tools."
+    elif tool_choice == "none":
+        choice_instruction = " Do NOT use any tools; respond with text only."
+    elif isinstance(tool_choice, dict):
+        forced = tool_choice.get("function", {})
+        forced_name = forced.get("name", "") if isinstance(forced, dict) else ""
+        if forced_name:
+            choice_instruction = f" You MUST use the tool: {forced_name}."
+
+    return (
+        "[Tool protocol reminder: the FULL tool specifications (descriptions and parameter "
+        f"schemas) are in the first message of this conversation. They are still in force and "
+        f"you are still expected to follow them. Available tools: {', '.join(names)}."
+        f"{choice_instruction}\n"
+        "To CALL a tool, output a JSON object EXACTLY like this (tool_calls MUST be an array):\n"
+        '{"status": "tool_use", "tool_calls": [{"name": "<tool_name>", "arguments": {<args>}}]}\n'
+        "To reply with plain text instead, output:\n"
+        '{"status": "text", "content": "<your reply>"}]'
+    )
+
+
 def build_tool_prompt(prompt: str, tools: list[dict], tool_choice=None) -> str:
     if not tools:
         return prompt

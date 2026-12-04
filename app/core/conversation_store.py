@@ -50,6 +50,9 @@ class Conversation:
         self.account_id = account_id
         self.messages: list[dict] = []
         self.model: str = ""
+        # 隐式续接（conversation_fingerprint）用的指纹：上一轮请求逐条渲染哈希链。
+        # 旧文件没有该字段 → []（匹配不上，回退全量历史新会话，行为同改动前）。
+        self.request_hashes: list[str] = []
         self.created_at: float = time.time()
         self.updated_at: float = time.time()
 
@@ -64,6 +67,7 @@ class Conversation:
             "account_id": self.account_id,
             "model": self.model,
             "messages": self.messages,
+            "request_hashes": self.request_hashes,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
         }
@@ -75,6 +79,8 @@ class Conversation:
                    account_id if isinstance(account_id, str) else "")
         conv.messages = data.get("messages", [])
         conv.model = data.get("model", "")
+        request_hashes = data.get("request_hashes")
+        conv.request_hashes = request_hashes if isinstance(request_hashes, list) else []
         conv.created_at = data.get("created_at", time.time())
         conv.updated_at = data.get("updated_at", time.time())
         return conv
@@ -160,6 +166,31 @@ class ConversationStore:
                  "created_at": c.created_at, "updated_at": c.updated_at}
                 for c in self._conversations.values()
             ]
+
+    async def find_implicit_resume(self, messages_raw: list[dict], new_hashes: list[str],
+                                   scope_prefix: str) -> "Conversation | None":
+        """隐式续接会话查找（指纹与形态见 app/core/conversation_fingerprint.py）。
+
+        在 id 以 ``scope_prefix`` 开头的会话（= 同一把访问密钥的隐式会话，跨 key 隔离）
+        里，找「上一轮 request_hashes 是本次请求哈希链的真前缀」且形态合格（末尾恰一条
+        user/tool/function 增量、中间段全是 assistant 回显）的那个；多个命中取存储链
+        最长的（嵌套历史时接最具体的）。锁内只做哈希比对与形态判定，渲染在调用方完成。
+        """
+        from app.core.conversation_fingerprint import resume_delta
+
+        async with self._lock:
+            best, best_len = None, -1
+            for conv in self._conversations.values():
+                if not conv.id.startswith(scope_prefix):
+                    continue
+                sh = conv.request_hashes
+                if not sh or len(new_hashes) <= len(sh) or new_hashes[:len(sh)] != sh:
+                    continue
+                if resume_delta(sh, messages_raw) is None:
+                    continue
+                if len(sh) > best_len:
+                    best, best_len = conv, len(sh)
+            return best
 
 
 conversation_store = ConversationStore()
