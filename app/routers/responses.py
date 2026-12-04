@@ -23,7 +23,7 @@ from app.core.responses_protocol import (
 from app.core.thinking_stream import HiddenThoughts, drop_thought_events
 from app.core.stream import iter_with_keepalive, SSE_KEEPALIVE_FRAME, sse_keepalive_during
 from app.routers.openai import _images_to_markdown, _resume_target
-from app.utils.tools import build_tool_prompt, parse_tool_response_with_retry, estimate_tokens
+from app.utils.tools import build_tool_prompt, build_tool_reminder, parse_tool_response_with_retry, estimate_tokens
 from app.utils.prompt import build_prompt_from_messages, extract_attachments
 
 logger = logging.getLogger(__name__)
@@ -106,9 +106,9 @@ async def _implicit_resume_lookup(messages_raw: list[dict], resolved_model: str,
 
     agent 客户端（Codex / 经网关的 Antigravity 等）不带本服务的 conversation_id，
     只按协议每轮重发全量历史；这里把历史变成哈希链，命中已存会话时返回
-    (conv, 续接参数, 钉回账号, 增量文本)，调用方只发增量、接同一上游 Gemini 会话。
-    Gem 绑定账号的场景跳过（Gem 优先级更高）；模型变了不续接（网页会话绑定模型）。
-    未命中返回 (None, "", gem_account_id, "")，调用方保持全量历史新开会话的现行行为。
+    (conv, 续接参数, 钉回账号, 增量文本, 增量消息列表)，调用方只发增量、接同一上游
+    Gemini 会话。Gem 绑定账号的场景跳过（Gem 优先级更高）；模型变了不续接（网页会话绑定模型）。
+    未命中返回 (None, "", gem_account_id, "", [])，调用方保持全量历史新开会话的现行行为。
     """
     conv = None
     hashes = history_hashes(messages_raw)
@@ -120,14 +120,15 @@ async def _implicit_resume_lookup(messages_raw: list[dict], resolved_model: str,
     if conv is None:
         logger.info(f"implicit resume: no match for {len(messages_raw)}-message history; "
                     f"starting a new upstream conversation")
-        return None, "", gem_account_id, ""
+        return None, "", gem_account_id, "", []
     resume_meta, pinned = _resume_target(conv, gem_account_id, None)
     if not resume_meta:
-        return None, "", gem_account_id, ""
+        return None, "", gem_account_id, "", []
     delta_text = resume_delta(conv.request_hashes, messages_raw)
     if not delta_text:
-        return None, "", gem_account_id, ""
-    return conv, resume_meta, pinned, delta_text
+        return None, "", gem_account_id, "", []
+    delta_messages = messages_raw[len(conv.request_hashes):]
+    return conv, resume_meta, pinned, delta_text, delta_messages
 
 
 async def _save_implicit_session(conv, model: str, new_cid: str, account_id: str,
@@ -223,18 +224,29 @@ async def create_response(request: Request):
                           f"entry configured", param="model")
 
     # 隐式续接：按哈希前缀自动钉回上一轮的上游 Gemini 会话，只发增量（见
-    # _implicit_resume_lookup）。命中时不拼全量历史、不重复注入工具协议（会话里首轮已带）。
-    implicit_conv, resume_meta, pinned_account, resume_delta_text = await _implicit_resume_lookup(
-        messages_raw, resolved_model, gem_account_id)
+    # _implicit_resume_lookup）。命中时增量作为用户消息，附一段**轻量**工具协议提醒
+    # （build_tool_reminder，几百字节）——长会话后模型对会话开头注入的完整协议遵循度
+    # 会衰减到失效（2026-12-04 真机：模型声称「没有工具权限」拒绝按协议回 tool_use），
+    # 锚点把注意力拉回；完整参数 schema 只在新会话首轮注入一份，续接轮重复会撑爆
+    # 会话上下文。附件只传增量消息里的（历史附件已在会话里，重传会造成同名文件
+    # 新旧版本混在会话中）。
+    implicit_conv, resume_meta, pinned_account, resume_delta_text, delta_messages = \
+        await _implicit_resume_lookup(messages_raw, resolved_model, gem_account_id)
     if resume_meta:
         prompt = resume_delta_text
+        attachments = extract_attachments(delta_messages)
     else:
         implicit_conv = None
         prompt = build_prompt_from_messages(messages_raw)
+        attachments = extract_attachments(messages_raw)
     has_tools = bool(tools_raw)
-    if not resume_meta and has_tools:
-        prompt = build_tool_prompt(prompt, tools_raw, tool_choice)
-    attachments = extract_attachments(messages_raw)
+    if has_tools:
+        if resume_meta:
+            reminder = build_tool_reminder(tools_raw, tool_choice)
+            if reminder:
+                prompt = reminder + "\n\n" + prompt
+        else:
+            prompt = build_tool_prompt(prompt, tools_raw, tool_choice)
 
     if stream:
         return StreamingResponse(

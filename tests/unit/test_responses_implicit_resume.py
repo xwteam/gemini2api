@@ -90,7 +90,11 @@ def test_implicit_resume_codex_tool_loop(gem_client, monkeypatch, tmp_path):
     }, headers=_AUTH)
     assert r2.status_code == 200
     assert calls[1]["cid"] == '["c_fakecid2", null, null]'
-    assert calls[1]["prompt"] == "Tool result: a.txt b.txt"   # 只发增量，格式与全量渲染连贯
+    # 只发增量 + 轻量协议提醒（长会话遵循度衰减的对策，见 build_tool_reminder）
+    assert calls[1]["prompt"].endswith("Tool result: a.txt b.txt")
+    assert "Tool protocol reminder" in calls[1]["prompt"]
+    assert "run" in calls[1]["prompt"]                      # 提醒里有工具名
+    assert len(calls[1]["prompt"]) < 1200                   # 提醒必须是轻量的，不是完整协议
 
 
 def test_implicit_resume_not_matched_falls_back_to_new_conversation(gem_client, monkeypatch, tmp_path):
@@ -148,4 +152,5 @@ def test_implicit_resume_stream_buffers_then_resumes(gem_client, monkeypatch, tm
         body2 = "".join(r.iter_text())
     assert "response.completed" in body2
     assert calls[1]["cid"] == '["c_fakecid3", null, null]'
-    assert calls[1]["prompt"].strip() == "再见"
+    assert calls[1]["prompt"].endswith("再见")
+    assert "Tool protocol reminder" in calls[1]["prompt"]

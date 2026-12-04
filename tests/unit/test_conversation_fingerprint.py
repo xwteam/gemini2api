@@ -110,3 +110,23 @@ def test_resume_delta_rejects_bad_shapes():
     assert resume_delta(stored, base + [{"role": "user", "content": "   "}]) is None
     # 空存储链
     assert resume_delta([], base) is None
+
+
+def test_tool_reminder_is_lightweight_and_anchoring():
+    """续接轮的协议提醒:短(几百字节,不是完整 schema)、含工具名、含两种 JSON 形状、
+    含强制工具约束;无工具时为空。完整协议只在首轮注入,续接轮重复会撑爆会话上下文。"""
+    from app.utils.tools import build_tool_reminder
+    tools = [
+        {"type": "function", "name": "read_file", "description": "Read a file",
+         "parameters": {"type": "object", "properties": {"path": {"type": "string"},
+                                                          "x": "y" * 400}}},
+        {"type": "function", "name": "exec_command", "description": "Run",
+         "parameters": {"type": "object", "properties": {}}},
+    ]
+    r = build_tool_reminder(tools)
+    assert 0 < len(r) < 700                     # 轻量:远小于完整 schema
+    assert "read_file" in r and "exec_command" in r
+    assert '"status": "tool_use"' in r and '"status": "text"' in r
+    forced = build_tool_reminder(tools, {"function": {"name": "read_file"}})
+    assert "You MUST use the tool: read_file." in forced
+    assert build_tool_reminder([]) == ""

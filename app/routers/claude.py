@@ -26,7 +26,7 @@ from app.models.claude import (
     ClaudeModelInfo, ClaudeModelList,
 )
 from app.routers.openai import _images_to_markdown
-from app.utils.tools import build_tool_prompt, parse_tool_response_with_retry, estimate_tokens, is_image_generation_intent
+from app.utils.tools import build_tool_prompt, build_tool_reminder, parse_tool_response_with_retry, estimate_tokens, is_image_generation_intent
 from app.utils.prompt import build_prompt_from_messages, extract_attachments, last_user_text
 from app.core.limiter import limiter, dynamic_rate_limit, rate_limit_exempt
 from app.routers.responses import _implicit_resume_lookup, _save_implicit_session
@@ -178,11 +178,14 @@ async def create_message(req: ClaudeRequest, request: Request):
 
     # 隐式续接（同 responses.py，指纹与安全语义见 app/core/conversation_fingerprint.py）：
     # Claude Code 不带会话 id、每轮重发全量历史，按渲染哈希前缀自动钉回上一轮的上游
-    # Gemini 会话、只发增量；命中时不拼全量历史、不重复注入工具协议。
-    implicit_conv, resume_meta, pinned_account, resume_delta_text = await _implicit_resume_lookup(
-        messages_raw, resolved_model, gem_account_id)
+    # Gemini 会话、只发增量；命中时附轻量工具协议提醒（长会话后模型对开头注入的完整
+    # 协议遵循度会衰减失效；完整 schema 只在新会话首轮注入，续接轮重复会撑爆上下文）、
+    # 附件只传增量消息里的（历史附件已在会话里）。
+    implicit_conv, resume_meta, pinned_account, resume_delta_text, delta_messages = \
+        await _implicit_resume_lookup(messages_raw, resolved_model, gem_account_id)
     if resume_meta:
         prompt = resume_delta_text
+        attachments = extract_attachments(delta_messages)
     else:
         implicit_conv = None
 
@@ -209,7 +212,7 @@ async def create_message(req: ClaudeRequest, request: Request):
     if has_tools and is_image_generation_intent(last_user_text(messages_raw)):
         has_tools = False
         logger.info("检测到生图意图，跳过工具调用模拟，直接生图")
-    if has_tools and not resume_meta:
+    if has_tools:
         tools_raw = [
             {"name": t.name, "description": t.description, "parameters": t.input_schema}
             for t in req.tools
@@ -223,7 +226,12 @@ async def create_message(req: ClaudeRequest, request: Request):
                 choice = {"function": {"name": req.tool_choice.get("name", "")}}
             else:
                 choice = tc_type
-        prompt = build_tool_prompt(prompt, tools_raw, choice)
+        if resume_meta:
+            reminder = build_tool_reminder(tools_raw, choice)
+            if reminder:
+                prompt = reminder + "\n\n" + prompt
+        else:
+            prompt = build_tool_prompt(prompt, tools_raw, choice)
 
     if req.stream:
         return StreamingResponse(
