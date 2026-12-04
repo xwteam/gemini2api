@@ -118,6 +118,8 @@ async def _implicit_resume_lookup(messages_raw: list[dict], resolved_model: str,
         if conv is not None and conv.model != resolved_model:
             conv = None
     if conv is None:
+        logger.info(f"implicit resume: no match for {len(messages_raw)}-message history; "
+                    f"starting a new upstream conversation")
         return None, "", gem_account_id, ""
     resume_meta, pinned = _resume_target(conv, gem_account_id, None)
     if not resume_meta:

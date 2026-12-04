@@ -28,13 +28,9 @@ import hashlib
 from app.utils.prompt import build_prompt_from_messages
 
 # 中间段（上一轮 assistant 回显）最多容忍的条数；超过视为非常规形态，回退新会话。
-# 正常 agent 循环每轮新增 1 条 assistant 回显（工具调用轮），并行工具调用是同一条
-# assistant 消息里的多个 call；多轮不回显 tool 结果的客户端也最多积累几条。
+# 正常 agent 循环每轮新增 1 条 assistant 回显（并行工具调用的多个 call 并在同一条
+# assistant 消息里）；多轮不回显 tool 结果的客户端也最多积累几条。
 MAX_REDISPLAY = 3
-
-# 末尾增量可接受的角色：普通多轮对话（user）、OpenAI 系工具结果（tool / function）。
-# Anthropic 系的 tool_result 在 user 消息的 content 块里，也是 user 角色。
-_DELTA_ROLES = ("user", "tool", "function")
 
 
 def render_message(msg: dict) -> str:
@@ -65,25 +61,40 @@ def resume_delta(stored_hashes: list[str], new_messages_raw: list[dict]) -> str 
 
     前置条件（调用方 ConversationStore.find_implicit_resume 已验证）：新请求的哈希链
     以 stored_hashes 为真前缀且更长。本函数只判定「前缀之后的形态」：
-    - 末尾恰一条 user / tool / function 消息（增量，续接时只发它）；
-    - 中间段 ≤ MAX_REDISPLAY 条且全是 assistant/model（上一轮的回显，续接时被丢弃）。
+    - 中间段 ≤ MAX_REDISPLAY 条且全是 assistant/model（上一轮的回显，续接时被丢弃）；
+    - 末尾增量是以下二者之一：
+      a) 恰一条 user 消息（普通多轮 / Anthropic 系 tool_result 在 user 消息里）；
+      b) 连续 1~N 条 tool/function 消息 —— **并行工具调用**一轮会带回显多个调用的
+         assistant（落在中间段）加多条 output，只认「恰一条」会把每个并行轮踢回新会话
+         （实测 Codex 的蓝桥杯任务在两个并行轮各断链一次）。多条增量逐条渲染后用
+         "\\n\\n" 拼接，与全量渲染中这几条消息的连续形态逐字一致。
 
-    返回增量发送文本（末条渲染后剥掉 "Human: " 角色前缀；tool 结果保留
-    "Tool result: " 前缀，与首轮全量渲染的格式连贯）；形态不符或增量为空白时返回 None。
+    返回增量发送文本（user 单条剥掉 "Human: " 角色前缀）；形态不符或增量为空白时
+    返回 None（调用方回退全量历史新开会话）。
     """
     n = len(stored_hashes)
     if n == 0 or len(new_messages_raw) <= n:
         return None
     tail = new_messages_raw[n:]
-    if tail[-1].get("role") not in _DELTA_ROLES:
-        return None
-    mids = tail[:-1]
+
+    if tail[-1].get("role") == "user":
+        delta_msgs, mids = tail[-1:], tail[:-1]
+    else:
+        # 从尾部向前收集连续的 tool/function 增量；收到非 tool 为止
+        k = len(tail)
+        while k > 0 and tail[k - 1].get("role") in ("tool", "function"):
+            k -= 1
+        delta_msgs, mids = tail[k:], tail[:k]
+        if not delta_msgs:
+            return None
+
     if len(mids) > MAX_REDISPLAY:
         return None
     for m in mids:
         if m.get("role") not in ("assistant", "model"):
             return None
-    delta = render_message(tail[-1])
-    if delta.startswith("Human: "):
+
+    delta = "\n\n".join(render_message(m) for m in delta_msgs)
+    if len(delta_msgs) == 1 and delta.startswith("Human: "):
         delta = delta[len("Human: "):]
     return delta if delta.strip() else None

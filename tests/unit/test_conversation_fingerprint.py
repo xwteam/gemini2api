@@ -52,6 +52,28 @@ def test_resume_delta_codex_tool_loop():
     assert resume_delta(stored, new_msgs) == "Tool result: FILE_CONTENT_ABC"
 
 
+def test_resume_delta_parallel_tool_calls():
+    """并行工具调用：一轮回显 1 条 assistant（含多个 call）+ 连续多条 tool output。
+
+    实测（Codex 蓝桥杯任务）此前形态判定只认「末尾恰一条增量」，每个并行轮都被
+    踢回新会话、把任务断成多段；放宽为连续多条 tool 增量后必须能续上。
+    """
+    stored = history_hashes([{"role": "user", "content": "查一下"},
+                             {"role": "assistant", "content": "(called tool run with arguments {})"},
+                             {"role": "tool", "content": "out1"}])
+    new_msgs = [
+        {"role": "user", "content": "查一下"},
+        {"role": "assistant", "content": "(called tool run with arguments {})"},
+        {"role": "tool", "content": "out1"},
+        {"role": "assistant", "content": "(called tool load_deps …)(called tool run …)"},
+        {"role": "tool", "content": "DEPS_OK"},
+        {"role": "tool", "content": "CMD_OUT"},
+        {"role": "tool", "content": "THIRD_OUT"},
+    ]
+    assert resume_delta(stored, new_msgs) == (
+        "Tool result: DEPS_OK\n\nTool result: CMD_OUT\n\nTool result: THIRD_OUT")
+
+
 def test_resume_delta_claude_tool_result_block():
     """Claude 形态：增量是含 tool_result 块的 user 消息，渲染后剥掉 Human: 前缀。"""
     stored = history_hashes([{"role": "user", "content": "查一下"}])
