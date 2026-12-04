@@ -170,10 +170,15 @@ def test_configured_phrases_are_added_and_blank_entries_ignored(monkeypatch):
     # 空条目绝不能把空回答（或任何回答）判成套话
     assert gc.is_generic_failure_reply("", [], "hi") is False
     assert gc.is_generic_failure_reply("ok", [], "hi") is False
-    # 规格 A.1「空条目忽略」：套话表里压根不能有空串（它是一切文本的前缀，流式扣住会永远扣着）
-    assert gc.failure_reply_phrases() == (
-        PHRASE.casefold(), "我好像遇到了错误，换个问题试试？", "something went wrong.",
-    )
+    # 规格 A.1「空条目忽略」：套话表里压根不能有空串（它是一切文本的前缀，流式扣住会永远扣着）；
+    # 内置清单会随真机新套话扩充（2026-12-04 加入超长 prompt 触发的两条），不逐条锁死，
+    # 只守卫语义：内置的都在、配置的都进、空串绝不混入、无重复。
+    phrases = gc.failure_reply_phrases()
+    assert PHRASE.casefold() in phrases
+    assert "我好像遇到了错误，换个问题试试？" in phrases
+    assert "something went wrong." in phrases
+    assert "" not in phrases
+    assert len(phrases) == len(set(phrases))
 
 
 def test_the_exception_is_a_502_http_status_error():

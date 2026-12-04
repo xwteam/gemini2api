@@ -889,6 +889,12 @@ def _extract_bard_error(elem) -> "GeminiRejectionError | None":
 # 运维在别的语言 / 别的措辞上抓到样本时用 GEMINI_FAILURE_REPLIES（| 分隔）追加，内置表始终生效。
 _BUILTIN_FAILURE_REPLIES = (
     "I seem to be encountering an error. Can I try something else for you?",
+    # 超长重结构 prompt 触发的概率性 hiccup（2026-12-04 真机样本：agent 首轮带全套工具
+    # 定义打新会话被回这两句；同会话追问时 Gemini 自己承认 "a hiccup from how long and
+    # heavily structured the previous prompt was"——不是内容审查，不是账号问题）。
+    # 加入识别才能走「拒答 → 换号/重试」链路，而不是把套话当正文透传进客户端历史。
+    "I'm having a hard time fulfilling your request. Can I help you with something else instead?",
+    "Sorry, something went wrong. Please try your request again.",
 )
 # 谷歌的「语言模型」类拒答套话（v1.6.47）：整段回答就是一句「我只是个语言模型、帮不了你」，不是回答。
 # 中转站会话记录里的真机样本（问题本身都很好答）：
