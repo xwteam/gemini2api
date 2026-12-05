@@ -3090,6 +3090,45 @@ class GeminiWebClient:
             return False
         return True
 
+    async def cleanup_managed_web_chats(self, only_cids: set[str],
+                                         keep_hours: float = 24.0) -> dict:
+        """**只**清理 only_cids 名单里、且超过 keep_hours 无活动的网页会话（issue #23）。
+
+        删除集合严格受调用方传入的名单约束——名单只含本服务自己创建的会话 id
+        （app/core/managed_cids.py），用户手动创建的会话从机制上不可能被删。
+        置顶的、时间戳解析不出来的（保守）、仍在保留窗口内的都跳过；网页里已不存在的
+        cid 记入 stale 返回，调用方据此清理名单（用户在别的端手动删过）。
+        """
+        keep_hours = max(1.0, keep_hours)
+        chats = await self.list_web_chats()
+        by_cid = {c["cid"]: c for c in chats}
+        deleted = 0
+        stale: list[str] = []
+        skipped = 0
+        cutoff = time.time() - keep_hours * 3600
+        for cid in only_cids:
+            if not (isinstance(cid, str) and cid.startswith("c_")):
+                continue
+            chat = by_cid.get(cid)
+            if chat is None:
+                stale.append(cid)
+                continue
+            if chat.get("pinned"):
+                skipped += 1
+                continue
+            ts = chat.get("ts", 0.0)
+            # ts<=0 说明时间戳没解析出来，保守跳过不删（避免误删）
+            if ts <= 0 or ts >= cutoff:
+                skipped += 1
+                continue
+            if await self.delete_web_chat(cid):
+                deleted += 1
+                await asyncio.sleep(0.3)
+        if deleted or stale:
+            logger.info(f"网页会话清理（仅本服务创建的）: deleted={deleted} "
+                        f"stale={len(stale)} skipped={skipped}")
+        return {"listed": len(chats), "deleted": deleted, "skipped": skipped, "stale": stale}
+
     async def cleanup_old_web_chats(self, keep_hours: float = 24.0,
                                     skip_pinned: bool = True) -> dict:
         """清理超过 keep_hours 的网页端会话（置顶可选跳过）。

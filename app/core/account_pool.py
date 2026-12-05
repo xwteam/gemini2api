@@ -1144,16 +1144,29 @@ class AccountPool:
                 out.append({"account_id": account.id, "error": str(e)})
         return out
 
-    async def cleanup_web_chats(self, keep_hours: float = 24.0, skip_pinned: bool = True) -> list[dict]:
-        """对所有 active 账号清理超过 keep_hours 的网页会话（置顶可保留）。"""
+    async def cleanup_web_chats(self, keep_hours: float | None = None,
+                                skip_pinned: bool = True) -> list[dict]:
+        """**只**清理本服务自己创建的上游会话（issue #23 的白名单修复）。
+
+        旧实现按「超过保留期 + 未置顶」删账号下全部网页会话，会误删用户手动创建的
+        会话。现在删除集合严格来自 managed_cids 名单（每次非续接轮生成拿到新会话 id
+        时记入，持久化、不随 6h 会话池过期）；名单外的会话（= 用户自己的）从机制上
+        不可能被删。skip_pinned 参数仅为兼容旧调用签名，置顶的在 client 层恒定跳过。
+        """
+        from app.core.managed_cids import managed_cid_store
+
         out = []
         for account in self._accounts:
             if account.status != AccountStatus.ACTIVE or not account.client:
                 continue
             try:
-                res = await account.client.cleanup_old_web_chats(
-                    keep_hours=keep_hours, skip_pinned=skip_pinned
-                )
+                only = set(managed_cid_store.snapshot().keys())
+                if not only:
+                    continue
+                res = await account.client.cleanup_managed_web_chats(
+                    only, keep_hours=keep_hours or settings.chat_cleanup_keep_hours)
+                for cid in res.pop("stale", []):
+                    managed_cid_store.discard(cid)   # 网页里已不存在（用户手动删过），清出名单
                 out.append({"account_id": account.id, **res})
             except Exception as e:
                 out.append({"account_id": account.id, "error": str(e)})
@@ -1386,6 +1399,13 @@ class AccountPool:
                 if not empty:
                     # 拿到了正文 / 思考 / 图片：这个族此刻是好的（空响应既不算成功也不算失败）
                     self._breaker_success(model, attempt_started)
+                # 非续接轮拿到的新会话 id = 本服务新建的上游会话，记入白名单
+                # （issue #23：清理只删名单内的，用户手动创建的从机制上不可能被删）
+                if isinstance(result, dict) and not conversation_id:
+                    _new_cid = result.get("conversation_id")
+                    if _new_cid:
+                        from app.core.managed_cids import managed_cid_store
+                        managed_cid_store.add(_new_cid)
                 return _with_account_id(result, account)
             except (asyncio.CancelledError, GeneratorExit):
                 # F6：客户端断连/取消不是账号失败，只归还槽位（否则点 3 次"停止"就能把
@@ -1479,6 +1499,11 @@ class AccountPool:
                     elif evt_type == "final":
                         evt = _with_account_id(evt, account)
                         final_evt = evt
+                        # 非续接轮的新会话 id 记入白名单（同非流式路径，issue #23）
+                        _fcid = evt.get("conversation_id")
+                        if _fcid and not conversation_id:
+                            from app.core.managed_cids import managed_cid_store
+                            managed_cid_store.add(_fcid)
                     yield evt
                 live_metrics.record_request(model, (time.time() - t0) * 1000)
                 # final 事件压根没来（上游中途静默截断）也算空：is_empty_result(None) 为真
