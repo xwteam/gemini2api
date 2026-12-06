@@ -191,3 +191,58 @@ def test_sub_path_deployment_keeps_the_same_rules(gem_client, app_main, no_upstr
     for page in ("/login.html", "/health", "/app/app.js"):
         assert c.get(f"{root_path}{page}").status_code == 200, page
     assert c.get(f"{root_path}/admin/status").status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Gemini 官方 SDK 的两条认证通道（#19）：只兜底，不抢占既有通道
+# ---------------------------------------------------------------------------
+
+_PLACEHOLDER = {"Authorization": "Bearer ", "x-goog-api-key": "placeholder-not-a-real-key"}
+
+
+def test_gemini_native_channels_work_on_their_own(gem_client):
+    """官方 SDK 的接法：key 放 x-goog-api-key 头或 ?key= 查询参数。"""
+    assert gem_client.get("/v1beta/models", headers={"x-goog-api-key": "sk-test-key"}).status_code == 200
+    assert gem_client.get("/v1beta/models?key=sk-test-key").status_code == 200
+    assert gem_client.get("/v1/models", headers={"x-goog-api-key": "sk-test-key"}).status_code == 200
+
+
+@pytest.mark.parametrize("extra_headers,extra_query", [
+    ({"x-goog-api-key": "placeholder-not-a-real-key"}, ""),
+    ({}, "&key=placeholder-not-a-real-key"),
+    ({"x-goog-api-key": "placeholder-not-a-real-key"}, "&key=another-placeholder"),
+])
+def test_new_channels_never_override_the_old_ones(gem_client, extra_headers, extra_query):
+    """既有接法「SDK 里填占位 key + 真 key 放 ?token=」必须照旧 200。
+
+    官方 SDK 一定会把 api_key 发成 x-goog-api-key；在本服务认这个头之前，那批人唯一能用的
+    接法就是把真 key 塞进 base_url 的 ?token=。新通道若抢在 ?token= 前面，这些人升级即 401。
+    """
+    r = gem_client.get(f"/v1beta/models?token=sk-test-key{extra_query}", headers=extra_headers)
+    assert r.status_code == 200, r.text[:200]
+    # Bearer / x-api-key 同样不能被占位值顶掉
+    assert gem_client.get("/v1/models", headers={**extra_headers, **_AUTH}).status_code == 200
+    assert gem_client.get("/v1/models", headers={**extra_headers, "x-api-key": "sk-test-key"}).status_code == 200
+
+
+def test_gemini_native_channels_do_not_open_the_admin_door(gem_client):
+    """官方 SDK 永远不会打 /admin/*：管理面只认 Bearer / x-api-key / ?token=。"""
+    assert gem_client.get("/admin/status", headers={"x-goog-api-key": "sk-test-key"}).status_code == 401
+    assert gem_client.get("/admin/status?key=sk-test-key").status_code == 401
+    assert gem_client.get("/admin/status?token=sk-test-key").status_code == 200
+    assert gem_client.get("/admin/status", headers=_AUTH).status_code == 200
+
+
+def test_new_channels_still_require_a_valid_key(gem_client):
+    assert gem_client.get("/v1beta/models", headers={"x-goog-api-key": "wrong"}).status_code == 401
+    assert gem_client.get("/v1beta/models?key=wrong").status_code == 401
+    assert gem_client.get("/v1beta/models", headers={"x-goog-api-key": "   "}).status_code == 401
+
+
+def test_query_key_is_scrubbed_from_logs():
+    """VULN-008 的脱敏要盖住 #19 新增的 key=（否则自定义的非 sk- 密钥会明文进日志）。"""
+    from app.main import _scrub_sensitive
+
+    assert _scrub_sensitive("/v1beta/models?key=my-secret-key") == "/v1beta/models?key=****"
+    assert _scrub_sensitive("/v1beta/models?token=my-secret-key") == "/v1beta/models?token=****"
+    assert _scrub_sensitive("?key=a&token=b") == "?key=****&token=****"

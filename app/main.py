@@ -268,7 +268,7 @@ SKIP_LOG_PREFIXES = ("/static/", "/favicon.ico", "/admin/logs")
 import re as _re
 
 # VULN-008：日志脱敏。避免 ?token=sk-xxx / 路径中出现的 key 进入结构化日志。
-_TOKEN_SCRUB_RE = _re.compile(r"(token=)[^&\s]+", _re.IGNORECASE)
+_TOKEN_SCRUB_RE = _re.compile(r"((?:token|key)=)[^&\s]+", _re.IGNORECASE)  # key= 是 #19 新增的通道
 _SK_SCRUB_RE = _re.compile(r"sk-[A-Za-z0-9]{4,}")
 
 

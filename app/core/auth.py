@@ -63,13 +63,17 @@ def _is_public_path(path: str) -> bool:
     return False
 
 
-def _extract_request_key(request: Request) -> str:
-    """按既有优先级提取调用方提供的 key：Bearer → x-api-key → x-goog-api-key → ?key= → ?token=。
+def _extract_request_key(request: Request, *, allow_gemini_native: bool = True) -> str:
+    """提取调用方提供的 key：Bearer → x-api-key → ?token= → x-goog-api-key → ?key=。
 
-    x-goog-api-key 头与 ?key= 查询参数是 Gemini 官方 SDK 的标准认证方式。/v1beta 路由
-    本就面向 Gemini 官方 SDK（main.py 同时挂了裸 /v1beta 前缀），缺这两种提取通道时
-    官方 SDK 与按官方文档接的客户端（key 塞在 ?key= 或 x-goog-api-key 里）一律 401，
-    只能劝用户改用 Bearer/x-api-key 重拼客户端。?token= 保留不动，向后兼容。
+    前三条是本服务一直以来的通道，**顺序和返回点保持原样**：Gemini 官方 SDK 的两条通道
+    （x-goog-api-key 头、?key= 查询参数，#19）只在前三条都没给出 key 时才兜底读取。
+    把新通道排在前面会把现存接法打回 401 —— 官方 SDK 必定会把 api_key 发成 x-goog-api-key，
+    而在本服务认这个头之前，那批人唯一能用的接法就是「SDK 里填占位 key + 真 key 放 ?token=」，
+    新通道一旦抢先就会拿占位值去比对。
+
+    allow_gemini_native=False 时只认前三条：管理面 /admin/* 由 verify_admin_key 校验，
+    官方 SDK 永远不会打管理接口，没必要给管理面再开两道门。
     """
     auth_header = request.headers.get("authorization", "")
     if auth_header.startswith("Bearer "):
@@ -81,12 +85,18 @@ def _extract_request_key(request: Request) -> str:
     if key:
         return key
 
+    key = request.query_params.get("token", "").strip()
+    if key:
+        return key
+
+    if not allow_gemini_native:
+        return ""
+
     key = request.headers.get("x-goog-api-key", "").strip()
     if key:
         return key
 
-    return (request.query_params.get("key", "").strip()
-            or request.query_params.get("token", "").strip())
+    return request.query_params.get("key", "").strip()
 
 
 def _key_matches(provided: str, expected: str) -> bool:
@@ -185,7 +195,7 @@ async def verify_admin_key(request: Request):
     admin_key = (settings.admin_api_key or "").strip()
     expected = admin_key if admin_key else settings.api_key
 
-    key = _extract_request_key(request)
+    key = _extract_request_key(request, allow_gemini_native=False)
     if not key:
         raise _missing_key_error()
 
