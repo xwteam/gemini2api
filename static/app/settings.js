@@ -68,7 +68,8 @@ function getFieldLabel(key) {
 const FIELD_HINTS = {
   log_bodies_enabled: 'settings.hint.logBodies',
   default_thinking_level: 'settings.hint.defaultThinkingLevel',
-  extended_thinking_enabled: 'settings.hint.extendedThinkingEnabled'
+  extended_thinking_enabled: 'settings.hint.extendedThinkingEnabled',
+  chat_cleanup_enabled: 'settings.hint.chatCleanupEnabled'
 };
 
 function getFieldHint(key) {
