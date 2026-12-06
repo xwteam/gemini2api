@@ -1354,38 +1354,90 @@ curl http://localhost:5918/admin/web-chats \
 
 ### POST /admin/cleanup-web-chats
 
-시간 범위 기준 웹 측 세션 정리 수동 트리거 (백그라운드 비동기 실행, 즉시 반환)
+웹 측 세션 수동 정리. **기본값은 dry-run**으로, 삭제될 세션 목록만 돌려주고 아무것도 삭제하지 않습니다. 목록을 확인한 뒤 `dry_run=false`로 실행하세요.
 
-- **자동 정리는 기본 비활성화 및 화이트리스트 방식**: `CHAT_CLEANUP_ENABLED` 기본값은 `false`입니다. 자동 정리를 활성화하면 화이트리스트 방식으로 동작하여 **본 서비스가 직접 생성한 업스트림 세션만** 삭제하며, 사용자가 `gemini.google.com` 웹에서 수동으로 생성한 세션은 삭제하지 않습니다(불확실한 상황에서는 일절 삭제하지 않음).
-- **기존 이력 세션 및 수동 일회성 정리**: 업그레이드 이전부터 계정에 쌓여 있던 이력 세션은 화이트리스트에 포함되지 않아 자동 정리가 건드리지 못합니다. 시간 범위 기준 전체 정리는 관리자 측 **수동 일회성 작업**으로 유지되며, 삭제될 세션 목록을 먼저 표시해 확인한 뒤 실행됩니다.
+- **자동 정리는 기본 비활성화 및 화이트리스트 방식**: `CHAT_CLEANUP_ENABLED` 기본값은 `false`입니다. 자동 정리를 활성화해도 **본 서비스가 직접 생성한 업스트림 세션만** 삭제하며, 사용자가 `gemini.google.com` 웹에서 수동으로 생성한 세션은 삭제하지 않습니다(불확실한 상황에서는 일절 삭제하지 않음).
+- **두 가지 scope**: `managed`(기본)는 본 서비스가 만든 세션만 건드립니다. `all`은 계정의 **모든** 만료 세션(**사용자가 직접 만든 것 포함**)을 나열/삭제합니다. `all`은 업그레이드 이전에 쌓인 이력 세션(화이트리스트에 없어 자동 정리가 건드리지 못함)의 유일한 출구입니다.
+- **`scope=all`의 2단계 확인**: ① `dry_run=true`(기본)로 목록과 `cids`를 받습니다. ② 확인 후 `dry_run=false` + `confirm=true` + `cids`를 **그대로 되돌려 보내** 실행합니다. 삭제 집합은 그 목록 안에서만 취하므로 "3건을 보여주고 7건을 삭제"하는 일이 없습니다.
+- **목록은 불완전할 수 있습니다**: 구글은 한 번에 한 페이지만 주고 커서도 없어 "이게 전부"임을 증명할 수 없습니다. `list_complete=false`이면 `would_delete`는 하한값입니다(`would_delete_is_lower_bound=true`). 실행 후 dry-run을 다시 돌려 목록이 빌 때까지 반복하세요.
 
-**요청**:
+**요청 파라미터**:
 
+| 파라미터 | 타입 | 필수 | 설명 |
+|---------|------|------|------|
+| `keep_hours` | number | ❌ | 보존 기간(시간) (기본값: 24, 하한 1) |
+| `skip_pinned` | boolean | ❌ | 고정 세션 건너뛰기 (기본값: true) |
+| `scope` | string | ❌ | `managed`(기본, 본 서비스 생성분만) 또는 `all`(계정의 모든 만료 세션, 사용자 것 포함) |
+| `dry_run` | boolean | ❌ | 기본값 `true`: 목록만 만들고 삭제하지 않음 |
+| `confirm` | boolean | ❌ | `scope=all`을 실제로 실행할 때 `true` 필수 |
+| `cids` | string[] | ❌ | dry-run 목록의 세션 id를 그대로 되돌려 보냄. `scope=all` 실행 시 **필수**, `scope=managed`에서도 주면 한 번 더 좁힙니다(화이트리스트 ∩ 목록) |
+
+**1단계: 목록 확인(아무것도 삭제하지 않음)**
+```bash
+curl -X POST http://localhost:5918/admin/cleanup-web-chats \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-당신의키" \
+  -d '{"keep_hours": 24, "skip_pinned": true, "scope": "all"}'
+```
+
+**응답(dry-run, 동기 반환)**:
+
+```json
+{
+  "status": "dry-run",
+  "scope": "all",
+  "would_delete": 2,
+  "cids": ["c_aaa", "c_bbb"],
+  "list_ok": true,
+  "list_complete": true,
+  "would_delete_is_lower_bound": false,
+  "accounts": [
+    {
+      "account_id": "account-0",
+      "listed": 7,
+      "listed_limit": 300,
+      "would_delete": 2,
+      "list_ok": true,
+      "list_complete": true,
+      "to_delete": [
+        {"cid": "c_aaa", "title": "…", "pinned": false, "age_hours": 503.2, "managed": false},
+        {"cid": "c_bbb", "title": "…", "pinned": false, "age_hours": 48.6, "managed": true}
+      ]
+    }
+  ]
+}
+```
+
+**2단계: 확인 후 실행**
 ```bash
 curl -X POST http://localhost:5918/admin/cleanup-web-chats \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer sk-당신의키" \
   -d '{
     "keep_hours": 24,
-    "skip_pinned": true
+    "scope": "all",
+    "dry_run": false,
+    "confirm": true,
+    "cids": ["c_aaa", "c_bbb"]
   }'
 ```
 
-**요청 파라미터**:
-
-| 파라미터 | 타입 | 필수 | 설명 |
-|---------|------|------|------|
-| `keep_hours` | integer | ❌ | 보존 기간(시간) (기본값: 24) |
-| `skip_pinned` | boolean | ❌ | 고정 세션 건너뛰기 (기본값: true) |
-
-**응답**:
+**응답(실행, 백그라운드 비동기 수행 후 즉시 반환)**:
 
 ```json
 {
   "status": "started",
-  "message": "Web chat cleanup started in background"
+  "scope": "all",
+  "confirmed": 2,
+  "message": "정리를 백그라운드에서 시작했습니다. 삭제 집합은 확인된 목록에서만 취합니다. 자세한 내용은 서버 로그를 확인하세요."
 }
 ```
+
+> [!WARNING]
+> `scope=all`은 **사용자가 `gemini.google.com`에서 직접 만든 세션**도 삭제하며 복구할 수 없습니다. 먼저 dry-run 목록(`managed: false` 항목이 사용자 것)을 확인한 뒤 실행하세요.
+
+> [!NOTE]
+> 실행은 비동기입니다(한 건 삭제마다 0.3초, 많이 쌓인 계정은 수 분 소요). 삭제/실패 건수는 서버 로그에 남습니다. `scope=managed`는 `cids` 없이도 실행할 수 있고(삭제 집합이 이미 화이트리스트로 한정됨), `scope=all`에서 `cids`가 없으면 400을 반환합니다.
 
 ### POST /admin/restart
 

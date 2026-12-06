@@ -73,6 +73,25 @@ def _fresh_model_name_history(monkeypatch):
     _model_names.history.reset()
 
 
+import app.core.managed_chats as _managed_chats  # noqa: E402
+
+_MANAGED_CHATS_DIR = Path(tempfile.mkdtemp(prefix="g2a-managed-chats-"))
+_managed_chats.MANAGED_CHATS_PATH = _MANAGED_CHATS_DIR / "managed-chats.json"
+
+
+@pytest.fixture(autouse=True)
+def _fresh_managed_chats(monkeypatch):
+    """每个测试一份空的自建会话名单（data/managed-chats.json，issue #23 的白名单清理）。
+
+    名单是进程全局的：不隔离的话前一个测试记下的 cid 会让后一个测试里的清理删掉别的东西，
+    而且绝不能读到或改动开发者 / CI 的真实文件。"""
+    path = _MANAGED_CHATS_DIR / f"{uuid.uuid4().hex}.json"
+    monkeypatch.setattr(_managed_chats, "MANAGED_CHATS_PATH", path)
+    _managed_chats.managed_chats.reset()
+    yield
+    _managed_chats.managed_chats.reset()
+
+
 @pytest.fixture(autouse=True)
 def _fresh_model_breaker():
     """每个测试一个空的全局模型熔断器（v1.6.46 规格 I.13）。

@@ -621,6 +621,17 @@ async def perform_update():
 class CleanupWebChatsRequest(BaseModel):
     keep_hours: float = 24.0
     skip_pinned: bool = True
+    # managed = 只删本服务自己建的会话（安全，自动清理走的也是这条）；
+    # all = 删号下**所有**超期会话，含用户自己在 gemini.google.com 上建的（不可逆）。
+    scope: str = "managed"
+    # 出厂先出清单不删东西：确认清单后再带 dry_run=false 执行（issue #23）。
+    dry_run: bool = True
+    # scope=all 且真要执行时必须显式给 true —— 那条路会删到用户自己的会话。
+    confirm: bool = False
+    # dry-run 清单里的 cid，原样回传。scope=all 执行时**必填**：删除集合严格只在这份清单里取，
+    # 所以「人确认了几条」与「实际删了几条」永远对得上（清单拉不全时这一次少删几条，再跑一遍
+    # dry-run 接着清）。scope=managed 给了也照样收一层（名单 ∩ 清单）。
+    cids: list[str] | None = None
 
 
 @router.get("/web-chats")
@@ -637,23 +648,95 @@ _cleanup_bg_tasks: set = set()
 
 @router.post("/cleanup-web-chats")
 async def cleanup_web_chats(req: CleanupWebChatsRequest = None):
-    """清理超过 keep_hours 的网页端会话（置顶可保留）。手动触发。
-    后台异步执行立即返回：清理重度堆积账号可能耗时数分钟（每删一个间隔 0.3s），
-    同步等待会让 HTTP 请求超时。结果在服务端日志可见。
+    """手动清理网页端会话。**出厂是 dry-run**：先出清单，确认后再执行（issue #23）。
+
+    - ``scope="managed"``（默认）：只动本服务自己建的会话，用户手动建的从机制上不会被删。
+    - ``scope="all"``：按时间列号下**所有**超期会话，**包含用户自己建的**。这是改动之前就堆在
+      网页端的旧会话唯一的出口，所以留着，但要 ``dry_run=false`` + ``confirm=true`` + 把 dry-run
+      清单里的 ``cids`` 原样回传才会执行 —— 删除集合严格只在那份清单里取。
+
+    为什么执行必须带着清单：dry-run 只看得见谷歌给的那一页，而清理会一边删一边往前翻页。不把
+    清单当约束的话，人确认的是 3 条、实际删掉的可能是 7 条，而清单外那几条正是用户自己的会话
+    （三路审查里实测到的那条）。拉不全时响应里 ``list_complete=false`` + ``would_delete`` 标成
+    下界，删完再跑一遍 dry-run 就能接着清。
+
+    dry-run 同步返回清单（只读两个 RPC）；真执行走后台任务立即返回：重度堆积账号可能耗时数分钟
+    （每删一个间隔 0.3s），同步等待会让 HTTP 请求超时。结果在服务端日志可见。
     """
     req = req or CleanupWebChatsRequest()
+    if req.scope not in ("managed", "all"):
+        return JSONResponse(status_code=400, content={
+            "error": "scope 只能是 managed（只删本服务自建的会话）或 all（号下所有超期会话，含用户自己的）"})
+    only_managed = req.scope == "managed"
     import asyncio
+
+    if req.dry_run:
+        try:
+            plan = await account_pool.plan_web_chats_cleanup(
+                keep_hours=req.keep_hours, skip_pinned=req.skip_pinned, only_managed=only_managed,
+            )
+        except Exception as e:
+            return JSONResponse(status_code=500, content={"error": str(e)})
+        rows = [a for a in plan if isinstance(a, dict)]
+        # 清单完整性必须摆在顶层：埋在 accounts[i] 里，照着一份残缺清单按「确认」的人根本看不见
+        list_ok = all(a.get("list_ok") for a in rows if "list_ok" in a)
+        list_complete = all(a.get("list_complete") for a in rows if "list_complete" in a)
+        cids = [c["cid"] for a in rows for c in (a.get("to_delete") or []) if c.get("cid")]
+        message = "这只是清单，什么都没删。核对无误后再带 dry_run=false 执行"
+        if not only_managed:
+            message += ("（scope=all 还要 confirm=true，并把 cids 原样回传：只删清单里的这些）"
+                        "。清单只覆盖谷歌这一次返回的那些会话（每个账号最多 listed_limit 条，"
+                        "谷歌不给游标，证明不了「这就是全部」）—— 删完再跑一遍 dry-run，"
+                        "直到 would_delete 为 0")
+        if not list_complete:
+            message += ("。注意：谷歌这次没把会话列全（list_complete=false），would_delete 只是下界 —— "
+                        "删完再跑一遍 dry-run，直到清单为空")
+        return {
+            "status": "dry-run",
+            "scope": req.scope,
+            "accounts": plan,
+            "would_delete": len(cids),
+            "cids": cids,
+            "list_ok": list_ok,
+            "list_complete": list_complete,
+            "would_delete_is_lower_bound": not list_complete,
+            "message": message,
+        }
+
+    if not only_managed and not req.confirm:
+        return JSONResponse(status_code=400, content={
+            "error": "scope=all 会删掉账号下所有超期会话（包含你自己在 gemini.google.com 上建的）。"
+                     "请先用 dry_run=true 看清单，确认后再带 confirm=true 执行",
+        })
+
+    confirmed = [c for c in (req.cids or []) if isinstance(c, str) and c]
+    if not only_managed and not confirmed:
+        return JSONResponse(status_code=400, content={
+            "error": "scope=all 执行时必须把 dry_run=true 清单里的 cid 原样回传（字段 cids）："
+                     "删除集合只在这份清单里取，所以确认几条就删几条。清单可能不全（list_complete=false），"
+                     "删完再跑一遍 dry-run 接着清",
+        })
 
     async def _run():
         try:
-            await account_pool.cleanup_web_chats(
-                keep_hours=req.keep_hours, skip_pinned=req.skip_pinned
-            )
+            if only_managed:
+                await account_pool.cleanup_web_chats(
+                    keep_hours=req.keep_hours, skip_pinned=req.skip_pinned,
+                    only_cids=confirmed or None,
+                )
+            else:
+                logger.warning(f"[cleanup-web-chats] 按人工确认执行 scope=all 清理："
+                               f"删除集合 ⊆ 回传的 {len(confirmed)} 条清单（可能含用户自己建的会话）")
+                await account_pool.cleanup_confirmed_web_chats(
+                    confirmed, keep_hours=req.keep_hours, skip_pinned=req.skip_pinned
+                )
         except Exception as e:
             logger.warning(f"[cleanup-web-chats] 后台清理异常: {e}")
 
     task = asyncio.create_task(_run())
     _cleanup_bg_tasks.add(task)
     task.add_done_callback(_cleanup_bg_tasks.discard)
-    return {"status": "started", "message": "清理已在后台开始，结果见服务端日志"}
+    return {"status": "started", "scope": req.scope, "confirmed": len(confirmed),
+            "message": "清理已在后台开始，删除集合只在确认的清单里取，结果见服务端日志"
+                       if confirmed else "清理已在后台开始，结果见服务端日志"}
 
