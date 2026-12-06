@@ -345,7 +345,7 @@ kill -9 <PID>
 | `USAGE_STATS_INTERVAL` | 300 | Snapshot collection interval (seconds) |
 | `USAGE_STATS_RETENTION_DAYS` | 30 | Historical data retention (days) |
 | `MODEL_WHITELIST` | — | Model whitelist (comma-separated; empty = no filtering; when set, filters each `/models` list; writing either old names or new real names works interchangeably as the same model/family) |
-| `CHAT_CLEANUP_ENABLED` | true | Enable auto-cleanup of Gemini web sessions |
+| `CHAT_CLEANUP_ENABLED` | false | Enable auto-cleanup of Gemini web conversations. Off by default; when on, only conversations this service created are deleted |
 | `CHAT_CLEANUP_KEEP_HOURS` | 24.0 | Web session retention (hours); older ones are cleaned up |
 | `CHAT_CLEANUP_INTERVAL_HOURS` | 6.0 | Auto-cleanup task run interval (hours) |
 | `CHAT_CLEANUP_SKIP_PINNED` | true | Skip pinned sessions during cleanup |

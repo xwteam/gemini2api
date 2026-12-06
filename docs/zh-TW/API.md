@@ -4,7 +4,7 @@
 
 ## 認證
 
-所有 API 請求都需要有效的 API Key。支援兩種認證方式：
+所有 API 請求都需要有效的 API Key。支援請求標頭與查詢參數共 5 條認證通道（含 Gemini 官方 SDK 標準的 `x-goog-api-key` 請求標頭與 `?key=` 查詢參數，以及歷史相容的 `?token=` 查詢參數）：
 
 **方式 1：Authorization Header（推薦）**
 ```bash
@@ -15,6 +15,23 @@ curl -H "Authorization: Bearer sk-your-api-key" http://localhost:5918/...
 ```bash
 curl -H "x-api-key: sk-your-api-key" http://localhost:5918/...
 ```
+
+**方式 3：x-goog-api-key Header（Gemini 官方 SDK）**
+```bash
+curl -H "x-goog-api-key: sk-your-api-key" http://localhost:5918/...
+```
+
+**方式 4：`?key=` 查詢參數（Gemini 官方 SDK）**
+```bash
+curl "http://localhost:5918/...?key=sk-your-api-key"
+```
+
+### 認證通道優先級與注意事項
+
+- **通道優先級（共 5 條）**：`Authorization: Bearer` → `x-api-key` → `?token=` → `x-goog-api-key` → `?key=`。
+  - 前三條為歷史通道，順序保持不變；新增的 `x-goog-api-key` 與 `?key=`（Gemini 官方 SDK 標準認證方式）只在前三條都沒給出金鑰時才兜底讀取，不會打斷「SDK 裡填佔位金鑰 + 真正金鑰放 `?token=`」的既有接法。
+- **管理介面限制**：管理介面 `/admin/*` **不認** `x-goog-api-key` 與 `?key=` 這兩條新通道，只認前三條（`Authorization: Bearer`、`x-api-key`、`?token=`）。
+- **安全提醒**：把金鑰放在查詢參數裡（`?key=` / `?token=`）時，金鑰可能出現在反向代理與容器的存取日誌裡，建議優先使用請求標頭傳遞金鑰。
 
 > **注意：** API Key 在首次啟動時自動生成，格式為 `sk-` 前綴 + 32 位隨機字元。
 
@@ -1239,7 +1256,11 @@ curl http://localhost:5918/admin/web-chats \
 
 ### POST /admin/cleanup-web-chats
 
-手動觸發清理超過保留時長的網頁會話。置頂會話不會被刪除，活躍對話不受影響。後台非同步執行，立即回傳。
+手動觸發按時間範圍清理網頁會話（後台非同步執行，立即回傳）。
+
+- **自動清理預設關閉且採用白名單機制**：`CHAT_CLEANUP_ENABLED` 預設值為 `false`。開啟自動清理後，服務端僅依白名單清理**本服務自己建立的上游會話**，不會刪除使用者在 `gemini.google.com` 網頁上手動建立的會話（任何不確定情形一律不刪）。
+- **歷史會話與手動一次性清理**：升級前就堆在帳號裡的歷史會話不在白名單內，自動清理碰不到。按時間範圍的全量清理保留為管理端的**手動一次性操作**，會先列出將要刪除的會話供確認後再執行。
+- **參數配置**：可配置保留時長（`keep_hours`）與是否跳過置頂會話（`skip_pinned`）。
 
 **請求體：**
 ```json
@@ -1253,7 +1274,7 @@ curl http://localhost:5918/admin/web-chats \
 
 | 參數 | 類型 | 必填 | 說明 |
 |------|------|------|------|
-| `keep_hours` | number | ✅ | 保留時長（小時），超過此時長的會話將被刪除 |
+| `keep_hours` | number | ✅ | 保留時長（小時），超過此時長的待清理會話將被刪除 |
 | `skip_pinned` | boolean | ❌ | 是否跳過置頂會話（預設 true） |
 
 **請求：**

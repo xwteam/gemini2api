@@ -130,7 +130,7 @@
 ### 🔐 安全与认证
 
 - API Key 自动生成（`sk-` 前缀 + 32 位随机字符串）
-- 支持 `Authorization: Bearer`、`x-api-key`、`x-goog-api-key` 头与 `?key=` 查询参数四种认证方式（后两种为 Gemini 官方 SDK 标准方式，另保留历史兼容的 `?token=`）
+- 支持 5 种认证通道，按优先级依次读取：`Authorization: Bearer` → `x-api-key` → `?token=` → `x-goog-api-key` → `?key=`（后两条为 Gemini 官方 SDK 标准方式，仅在前三条未提供密钥时兜底，不影响既有接法）；查询参数（`?key=` / `?token=`）可能进入反向代理与容器访问日志，建议优先使用请求头；管理接口 `/admin/*` 不认后两条新通道，仅认前三条
 - 首次部署自动生成密钥，用户可自定义修改
 - **访问密钥**：管理员可签发多把可分发的入站密钥，每把独立配置有效期（支持「首次使用起算」的惰性激活）、请求数上限、绑定账号与可用模型，随时可停用或吊销
 - `.env` 的 `API_KEY` 始终全权有效，访问密钥只是**附加**的一层；且访问密钥只能调业务 API，访问不到 `/admin/*`（详见下文 [🔑 访问密钥](#-访问密钥)）
@@ -613,7 +613,7 @@ curl -X POST http://localhost:5918/v1/images/generations \
 | POST | `/model-mapping` | 添加/更新模型映射 |
 | DELETE | `/model-mapping/{alias}` | 删除模型映射 |
 | GET | `/web-chats` | 列出账号在 Gemini 网页端堆积的会话（只读） |
-| POST | `/cleanup-web-chats` | 手动触发清理超期网页会话（后台异步执行） |
+| POST | `/cleanup-web-chats` | 手动清理网页会话（会先列出将删除的会话供确认） |
 | POST | `/playground/chat/completions` | 模型测试页使用的对话接口：管理密钥鉴权，请求和响应格式与 `/v1/chat/completions` 相同 |
 
 > 访问密钥的 6 个 `/admin/access-keys` 端点见下文 [🔑 访问密钥](#-访问密钥)。
@@ -793,10 +793,10 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 | `USAGE_STATS_INTERVAL` | ❌ | `300` | 快照采集间隔（秒） |
 | `USAGE_STATS_RETENTION_DAYS` | ❌ | `30` | 历史数据保留天数 |
 | `MODEL_WHITELIST` | ❌ | — | 模型白名单（逗号分隔，为空则不过滤；非空时过滤各 `/models` 列表；写旧名或新真实名均可，按同模型/同族互通） |
-| `CHAT_CLEANUP_ENABLED` | ❌ | `true` | 启用 Gemini 网页端会话自动清理 |
-| `CHAT_CLEANUP_KEEP_HOURS` | ❌ | `24.0` | 网页会话保留时长（小时），超过则清理 |
-| `CHAT_CLEANUP_INTERVAL_HOURS` | ❌ | `6.0` | 自动清理任务运行间隔（小时） |
-| `CHAT_CLEANUP_SKIP_PINNED` | ❌ | `true` | 清理时跳过置顶会话 |
+| `CHAT_CLEANUP_ENABLED` | ❌ | `false` | 启用网页会话自动清理（**只清理本服务自己创建的会话**；默认关闭，需在 `.env` 显式设为 `true` 开启） |
+| `CHAT_CLEANUP_KEEP_HOURS` | ❌ | `24.0` | 网页会话保留时长（小时），超过则清理（仅在开启自动清理后生效，且只作用于本服务创建的会话） |
+| `CHAT_CLEANUP_INTERVAL_HOURS` | ❌ | `6.0` | 自动清理任务运行间隔（小时，仅在开启自动清理后生效） |
+| `CHAT_CLEANUP_SKIP_PINNED` | ❌ | `true` | 清理时跳过置顶会话（仅在开启自动清理后生效） |
 | `ADMIN_API_KEY` | ❌ | — | 管理面板/`/admin` 独立鉴权 key（留空则回退用 `API_KEY`） |
 | `CORS_ALLOW_ORIGINS` | ❌ | `*` | CORS 允许来源（逗号分隔，`*` 表示全部） |
 | `CORS_ALLOW_CREDENTIALS` | ❌ | `true` | CORS 是否允许携带凭据 |
@@ -840,6 +840,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 8. **谷歌的失败套话**：谷歌侧故障时 Gemini 有时会秒回一句固定的 `I seem to be encountering an error. Can I try something else for you?` 代替回答。整段回答恰好是这句（或 `GEMINI_FAILURE_REPLIES` 里追加的某句）时按上游失败处理——换号重试、`/v1/chat/completions` 可走兜底、否则回 502 `api_error`——不会当成正常回答返回，也不会写进会话记录；流式请求会先扣住还可能长成这句的开头，确认不是才放出去（回答开头最多晚几个字）。 v1.6.47 起，谷歌的「语言模型」类拒答套话（如 `我只是一个语言模型，无法提供这方面的帮助。`、`I'm just a language model, so I can't help you with that.`）同样内置识别、同样换号 / 兜底 / 502，但不计入模型熔断（它也可能是某个问题每次都会触发的真拒答）。
 
 9. 🔒 **公网部署安全**：v1.6.58 修复了一个可绕过 API 密钥的安全问题，请尽快升级。建议把服务放在反向代理（Caddy、Nginx 等）之后，并把 `docker-compose.yml` 的端口改成 `"127.0.0.1:5918:5918"`，只让本机的反向代理访问，不要把服务端口直接暴露到公网。
+
+10. **网页会话清理**：自 v1.6.60 起，网页会话自动清理默认关闭（`CHAT_CLEANUP_ENABLED=false`），如需自动清理请在 `.env` 中显式设置 `CHAT_CLEANUP_ENABLED=true`。开启后采用白名单机制，**只删除本服务自己创建的上游会话**，从机制上不会触碰用户在 `gemini.google.com` 网页上手动创建的会话，任何不确定归属的情形一律不删；升级前已有的历史会话不在白名单内，自动清理不会碰它们，按时间清理保留为管理端的手动一次性操作，执行前会先列出将被删除的会话供确认。请注意：旧版本（v1.6.59 及以前）的自动清理会无差别删除账号下所有超期未置顶会话，曾用自己常用谷歌账号跑过旧版本的用户请留意。
 
 ---
 
@@ -926,7 +928,7 @@ gemini2api/
 - [x] GitHub Actions 自动构建镜像
 - [x] 图片/文件上传支持
 - [x] AI 生成图片（`/v1/images/generations` + 三家对话接口嵌图）
-- [x] 自动清理 Gemini 网页端堆积会话（定时删旧会话，保留置顶）
+- [x] 自动清理 Gemini 网页端堆积会话（默认关闭，开启后白名单仅清理本服务自己创建的会话、保留置顶，不碰用户手动创建的会话）
 - [x] [issues #2](https://github.com/xwteam/gemini2api/issues/2) 自定义 Gemini Gem 支持（管理面板列出/新建/改/删 + 暴露为模型名调用）
 - [x] [issues #6](https://github.com/xwteam/gemini2api/issues/6) [#7](https://github.com/xwteam/gemini2api/issues/7) 原生 Gemini 扩展思考支持（`reasoning_effort` 开启，思考过程逐帧流式、先于答案显示 + 模型测试面板「思考」开关 + 一键关不影响普通聊天）
 - [x] API 管理页 Gemini 兜底一键开关（即时开/关兜底链并持久化，无需改 .env 重启）
@@ -959,6 +961,7 @@ Gemini2API 主要由个人维护，欢迎通过代码、文档、修复或 PR �
     <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
     <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
     <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
+    <td align="center"><a href="https://github.com/Gentle-Lijie"><img src="https://github.com/Gentle-Lijie.png?size=128" width="64" height="64" alt="Gentle-Lijie"><br><sub><b>@Gentle-Lijie</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/19">issue #23 / PR #19–24</a></sub></td>
   </tr>
 </table>
 </div>
@@ -975,6 +978,8 @@ Gemini2API 主要由个人维护，欢迎通过代码、文档、修复或 PR �
 感谢 [@itachi114514](https://github.com/itachi114514) 在 [PR #17](https://github.com/xwteam/gemini2api/pull/17) 里修复了单独设置管理密钥（`ADMIN_API_KEY`）时模型测试页返回 401 的问题。该提交已直接合入，并随 [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58) 发布。
 
 感谢 [@mkbyme](https://github.com/mkbyme) 在 [PR #18](https://github.com/xwteam/gemini2api/pull/18) 里提供了越南语（Tiếng Việt）翻译：管理面板的越南语界面以这份翻译为底稿，按项目原有的多语言结构重写后随 [v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59) 发布；他在同一个 PR 里用 pip-audit 指出的依赖漏洞，也促成了 v1.6.58 的安全更新。
+
+感谢 [@Gentle-Lijie](https://github.com/Gentle-Lijie) 报告了 [issue #23](https://github.com/xwteam/gemini2api/issues/23)（自动清理会误删用户自己的网页会话，已在 [v1.6.60](https://github.com/xwteam/gemini2api/releases/tag/v1.6.60) 修复），并提交了 [PR #19](https://github.com/xwteam/gemini2api/pull/19)（已合并）、[#20](https://github.com/xwteam/gemini2api/pull/20)（已合并）、[#22](https://github.com/xwteam/gemini2api/pull/22)（拒答样本已采纳）、[#21](https://github.com/xwteam/gemini2api/pull/21)、[#24](https://github.com/xwteam/gemini2api/pull/24)。
 
 </details>
 

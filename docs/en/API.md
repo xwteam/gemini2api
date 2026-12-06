@@ -4,7 +4,7 @@ Complete API documentation for gemini2api. All endpoints require authentication 
 
 ## Authentication
 
-All API requests must include an API Key in one of these formats:
+All API requests must include an API Key. Five authentication channels are supported across headers and query parameters (including the Gemini official SDK standard `x-goog-api-key` header and `?key=` query parameter, plus the legacy `?token=` query parameter):
 
 **Option 1: Authorization Header (Recommended)**
 ```
@@ -16,11 +16,28 @@ Authorization: Bearer sk-your-api-key
 x-api-key: sk-your-api-key
 ```
 
+**Option 3: x-goog-api-key Header (Gemini Official SDK)**
+```
+x-goog-api-key: sk-your-api-key
+```
+
+**Option 4: `?key=` Query Parameter (Gemini Official SDK)**
+```
+?key=sk-your-api-key
+```
+
 Example:
 ```bash
 curl http://localhost:5918/health \
   -H "Authorization: Bearer sk-your-api-key"
 ```
+
+### Channel priority and notes
+
+- **Priority order (5 channels)**: `Authorization: Bearer` → `x-api-key` → `?token=` → `x-goog-api-key` → `?key=`.
+  - The first three are historical channels and keep their original order. The two new channels (`x-goog-api-key` and `?key=`, standard for the Gemini official SDK) are read only as fallbacks when none of the first three supply a key, so existing setups that pass a placeholder key in the SDK and the real key in `?token=` are not broken.
+- **Admin endpoints (`/admin/*`)**: Administrative endpoints under `/admin/*` do **not** accept `x-goog-api-key` or `?key=`; they only recognize the first three channels (`Authorization: Bearer`, `x-api-key`, `?token=`).
+- **Security note**: Putting keys in query parameters (`?key=` / `?token=`) can expose them in reverse proxy and container access logs. Prefer sending keys via request headers whenever possible.
 
 ### Two kinds of keys
 
@@ -1525,7 +1542,10 @@ curl http://localhost:5918/admin/web-chats \
 
 ### POST /admin/cleanup-web-chats
 
-Manually trigger cleanup of web sessions older than the specified retention window. This endpoint runs the cleanup task asynchronously in the background and returns immediately.
+Manually trigger time-range cleanup of web sessions. This endpoint runs the cleanup task asynchronously in the background and returns immediately.
+
+- **Automatic cleanup is off by default and uses a whitelist**: `CHAT_CLEANUP_ENABLED` defaults to `false`. When enabled, automatic cleanup uses a whitelist mechanism and **only deletes upstream sessions created by this service itself** — it never deletes sessions manually created by the user on `gemini.google.com` (and deletes nothing in any uncertain situation).
+- **Historical sessions and manual one-off cleanup**: Historical sessions accumulated in the account before upgrading are not in the whitelist and cannot be touched by automatic cleanup. Full time-range cleanup is retained as a **manual one-off operation** on the admin side, which lists the sessions to be deleted for confirmation before executing.
 
 **Request:**
 ```bash
@@ -1542,7 +1562,7 @@ curl -X POST http://localhost:5918/admin/cleanup-web-chats \
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `keep_hours` | number | No | Retention window in hours (default: 24). Sessions older than this are deleted. |
+| `keep_hours` | number | No | Retention window in hours (default: 24). |
 | `skip_pinned` | boolean | No | Whether to skip pinned sessions (default: true). |
 
 **Response:**
@@ -1554,7 +1574,7 @@ curl -X POST http://localhost:5918/admin/cleanup-web-chats \
 ```
 
 > [!NOTE]
-> The cleanup task runs asynchronously and loops until all old sessions across all accounts are deleted. Check logs for completion status and deleted session counts.
+> The cleanup task runs asynchronously in the background. Check server logs for completion status and deleted session counts.
 
 ### GET /admin/access-keys
 

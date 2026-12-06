@@ -143,8 +143,8 @@ USAGE_STATS_RETENTION_DAYS=30
 # 可选：模型白名单（逗号分隔，留空则不过滤；非空时过滤各 /models 列表；写旧名或新真实名均可，按同模型/同族互通）
 MODEL_WHITELIST=
 
-# 可选：Gemini 网页端会话自动清理
-CHAT_CLEANUP_ENABLED=true
+# 可选：网页会话自动清理（默认关闭；开启后只删除本服务自己创建的会话，不碰你手动建的）
+CHAT_CLEANUP_ENABLED=false
 CHAT_CLEANUP_KEEP_HOURS=24.0
 CHAT_CLEANUP_INTERVAL_HOURS=6.0
 CHAT_CLEANUP_SKIP_PINNED=true

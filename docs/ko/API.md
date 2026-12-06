@@ -4,7 +4,7 @@ Gemini2API의 모든 API 엔드포인트 상세 정보입니다.
 
 ## 인증
 
-모든 API 요청에 인증 필수입니다. 다음 두 가지 방식 지원:
+모든 API 요청에는 인증이 필요합니다. 요청 헤더와 쿼리 파라미터를 포함해 총 5가지 인증 채널을 지원합니다(Gemini 공식 SDK 표준인 `x-goog-api-key` 헤더와 `?key=` 쿼리 파라미터, 기존 호환용 `?token=` 쿼리 파라미터 포함):
 
 ### Bearer Token (권장)
 
@@ -17,6 +17,25 @@ curl -H "Authorization: Bearer sk-당신의키"
 ```bash
 curl -H "x-api-key: sk-당신의키"
 ```
+
+### x-goog-api-key 헤더 (Gemini 공식 SDK)
+
+```bash
+curl -H "x-goog-api-key: sk-당신의키"
+```
+
+### `?key=` 쿼리 파라미터 (Gemini 공식 SDK)
+
+```bash
+curl "http://localhost:5918/gemini/v1beta/models?key=sk-당신의키"
+```
+
+### 인증 채널 우선순위 및 주의사항
+
+- **채널 우선순위(총 5개)**: `Authorization: Bearer` → `x-api-key` → `?token=` → `x-goog-api-key` → `?key=`.
+  - 앞의 세 가지는 기존 채널로 순서가 그대로 유지됩니다. 새로 추가된 `x-goog-api-key`와 `?key=`(Gemini 공식 SDK 표준 인증 방식)는 앞의 세 채널에서 모두 키가 제공되지 않은 경우에만 폴백으로 읽히므로, "SDK에 자리표시자 키를 넣고 실제 키를 `?token=`으로 전달"하는 기존 연동 방식이 깨지지 않습니다.
+- **관리 인터페이스(`/admin/*`) 제한**: 관리 인터페이스 `/admin/*`는 `x-goog-api-key`와 `?key=` 두 신규 채널을 **인식하지 않으며**, 앞의 세 가지(`Authorization: Bearer`, `x-api-key`, `?token=`)만 허용합니다.
+- **보안 주의**: 키를 쿼리 파라미터(`?key=` / `?token=`)에 넣으면 리버스 프록시와 컨테이너의 액세스 로그에 노출될 수 있으므로, 가급적 요청 헤더로 전달하는 것을 권장합니다.
 
 > API Key는 `.env` 파일의 `API_KEY` 값 또는 서비스 시작 로그에서 확인 가능합니다.
 
@@ -1335,7 +1354,10 @@ curl http://localhost:5918/admin/web-chats \
 
 ### POST /admin/cleanup-web-chats
 
-보존 기간보다 오래된 웹 측 세션 정리 수동 트리거 (백그라운드 비동기 실행)
+시간 범위 기준 웹 측 세션 정리 수동 트리거 (백그라운드 비동기 실행, 즉시 반환)
+
+- **자동 정리는 기본 비활성화 및 화이트리스트 방식**: `CHAT_CLEANUP_ENABLED` 기본값은 `false`입니다. 자동 정리를 활성화하면 화이트리스트 방식으로 동작하여 **본 서비스가 직접 생성한 업스트림 세션만** 삭제하며, 사용자가 `gemini.google.com` 웹에서 수동으로 생성한 세션은 삭제하지 않습니다(불확실한 상황에서는 일절 삭제하지 않음).
+- **기존 이력 세션 및 수동 일회성 정리**: 업그레이드 이전부터 계정에 쌓여 있던 이력 세션은 화이트리스트에 포함되지 않아 자동 정리가 건드리지 못합니다. 시간 범위 기준 전체 정리는 관리자 측 **수동 일회성 작업**으로 유지되며, 삭제될 세션 목록을 먼저 표시해 확인한 뒤 실행됩니다.
 
 **요청**:
 
@@ -1353,7 +1375,7 @@ curl -X POST http://localhost:5918/admin/cleanup-web-chats \
 
 | 파라미터 | 타입 | 필수 | 설명 |
 |---------|------|------|------|
-| `keep_hours` | integer | ❌ | 보존 기간(시간), 이보다 오래된 세션 삭제 (기본값: 24) |
+| `keep_hours` | integer | ❌ | 보존 기간(시간) (기본값: 24) |
 | `skip_pinned` | boolean | ❌ | 고정 세션 건너뛰기 (기본값: true) |
 
 **응답**:

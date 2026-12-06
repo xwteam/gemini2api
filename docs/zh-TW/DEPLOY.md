@@ -342,7 +342,7 @@ kill -9 <PID>
 | `USAGE_STATS_INTERVAL` | 300 | 快照採集間隔（秒） |
 | `USAGE_STATS_RETENTION_DAYS` | 30 | 歷史數據保留天數 |
 | `MODEL_WHITELIST` | — | 模型白名單（逗號分隔，為空則不過濾；非空時過濾各 `/models` 列表；寫舊名或新真實名字完全互通，按同一個模型／模型族比對） |
-| `CHAT_CLEANUP_ENABLED` | true | 啟用 Gemini 網頁端會話自動清理 |
+| `CHAT_CLEANUP_ENABLED` | false | 啟用網頁會話自動清理。預設關閉；開啟後只刪除本服務自己建立的會話 |
 | `CHAT_CLEANUP_KEEP_HOURS` | 24.0 | 網頁會話保留時長（小時），超過則清理 |
 | `CHAT_CLEANUP_INTERVAL_HOURS` | 6.0 | 自動清理任務運行間隔（小時） |
 | `CHAT_CLEANUP_SKIP_PINNED` | true | 清理時跳過置頂會話 |

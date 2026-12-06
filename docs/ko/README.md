@@ -131,7 +131,7 @@
 ### 🔐 보안 및 인증
 
 - API Key 자동 생성(`sk-` 접두사 + 32자 무작위 문자열)
-- `Authorization: Bearer` 및 `x-api-key` 두 가지 인증 방식 지원
+- 5가지 인증 채널을 지원하며 `Authorization: Bearer` → `x-api-key` → `?token=` → `x-goog-api-key` → `?key=` 우선순위로 읽습니다(뒤의 두 가지는 Gemini 공식 SDK 표준 방식으로 앞의 세 채널에 키가 없을 때만 폴백으로 사용되어 기존 연동 방식을 방해하지 않음). 쿼리 파라미터(`?key=` / `?token=`)는 리버스 프록시 및 컨테이너 액세스 로그에 남을 수 있으므로 요청 헤더 사용을 권장합니다. 관리 인터페이스 `/admin/*`는 새 채널 두 가지를 인식하지 않으며 앞의 세 채널만 허용합니다
 - 첫 배포 시 자동으로 키 생성, 사용자 정의 수정 가능
 - **액세스 키**: 관리자가 배포용 인바운드 키를 여러 개 발급할 수 있습니다. 키마다 유효 기간("최초 사용 시점부터 계산"하는 지연 활성화 지원), 요청 한도, 바인딩 계정, 허용 모델을 따로 설정할 수 있고 언제든 비활성화하거나 삭제할 수 있습니다
 - `.env`의 `API_KEY`는 항상 모든 권한을 가지며, 액세스 키는 **추가** 계층일 뿐입니다. 또한 액세스 키는 업무 API만 호출할 수 있고 `/admin/*`에는 접근할 수 없습니다(자세한 내용은 아래 [🔑 액세스 키](#-액세스-키))
@@ -562,10 +562,10 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 | `USAGE_STATS_INTERVAL` | ❌ | `300` | 스냅샷 수집 간격(초) |
 | `USAGE_STATS_RETENTION_DAYS` | ❌ | `30` | 히스토리 데이터 보존 일수 |
 | `MODEL_WHITELIST` | ❌ | — | 모델 화이트리스트(쉼표 구분, 비워두면 필터링 안 함; 비어 있지 않으면 각 `/models` 목록과 요청을 필터링. 구 이름과 새 실제 이름을 어느 쪽으로 적어도 같은 모델/패밀리로 상호 호환) |
-| `CHAT_CLEANUP_ENABLED` | ❌ | `true` | Gemini 웹 측 세션 자동 정리 활성화 |
-| `CHAT_CLEANUP_KEEP_HOURS` | ❌ | `24.0` | 웹 세션 보존 기간(시간), 초과 시 정리 |
-| `CHAT_CLEANUP_INTERVAL_HOURS` | ❌ | `6.0` | 자동 정리 작업 실행 간격(시간) |
-| `CHAT_CLEANUP_SKIP_PINNED` | ❌ | `true` | 정리 시 고정 세션 건너뛰기 |
+| `CHAT_CLEANUP_ENABLED` | ❌ | `false` | 웹 세션 자동 정리 활성화(**본 서비스가 직접 생성한 세션만 정리**; 기본값은 비활성화이며 `.env`에 명시적으로 `true`를 설정해야 활성화됨) |
+| `CHAT_CLEANUP_KEEP_HOURS` | ❌ | `24.0` | 웹 세션 보존 기간(시간), 초과 시 정리(자동 정리를 켠 경우에만 적용되며 본 서비스가 생성한 세션에만 작용) |
+| `CHAT_CLEANUP_INTERVAL_HOURS` | ❌ | `6.0` | 자동 정리 작업 실행 간격(시간, 자동 정리를 켠 경우에만 적용) |
+| `CHAT_CLEANUP_SKIP_PINNED` | ❌ | `true` | 정리 시 고정 세션 건너뛰기(자동 정리를 켠 경우에만 적용) |
 | `ADMIN_API_KEY` | ❌ | — | 관리 패널/`/admin` 전용 인증 키(비워두면 `API_KEY`로 폴백) |
 | `CORS_ALLOW_ORIGINS` | ❌ | `*` | CORS 허용 출처(쉼표 구분, `*`는 전체) |
 | `CORS_ALLOW_CREDENTIALS` | ❌ | `true` | CORS 자격 증명 전송 허용 여부 |
@@ -611,6 +611,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 9. 🔒 **공용 네트워크 배포 보안**: v1.6.58에서 API 키 인증을 우회할 수 있는 보안 문제를 수정했습니다. 가능한 한 빨리 업그레이드하시기 바랍니다. 서비스는 리버스 프록시(Caddy, Nginx 등) 뒤에 배치하고 `docker-compose.yml`의 포트를 `"127.0.0.1:5918:5918"`로 변경하여 로컬 리버스 프록시만 접근할 수 있도록 하며, 서비스 포트를 공용 인터넷에 직접 노출하지 않는 것을 권장합니다.
 
+10. **웹 세션 정리**: v1.6.60부터 웹 세션 자동 정리는 기본적으로 비활성화(`CHAT_CLEANUP_ENABLED=false`)되며, 자동 정리가 필요하면 `.env`에 `CHAT_CLEANUP_ENABLED=true`를 명시적으로 설정해야 합니다. 활성화하면 화이트리스트 방식으로 동작하여 **본 서비스가 직접 생성한 업스트림 세션만 삭제**하므로 사용자가 `gemini.google.com` 웹에서 수동으로 만든 세션은 구조적으로 건드리지 않으며, 귀속이 불확실한 경우에는 일절 삭제하지 않습니다. 업그레이드 이전부터 있던 기존 세션은 화이트리스트에 포함되지 않아 자동 정리가 건드리지 않으며, 기간 기준 정리는 관리자 측 수동 일회성 작업으로 남아 있어 실행 전 삭제될 세션 목록을 먼저 보여 주고 확인을 받습니다. 구버전(v1.6.59 이하)의 정리는 기간이 지난 비고정 세션을 무차별 삭제했으므로, 평소에 사용하는 Google 계정으로 구버전을 실행한 적이 있는 사용자는 유의하시기 바랍니다.
+
 ---
 
 ## 🗺 로드맵
@@ -633,7 +635,7 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 - [x] 대시보드 시스템 정보 패널(버전/Python/OS/메모리/CPU/PID/실행 모드)
 - [x] 대화 컨텍스트 지속성
 - [ ] 이미지/파일 업로드 지원
-- [x] 웹 측 누적 세션 자동 정리(오래된 세션 정기 삭제, 고정 세션 보존)
+- [x] Gemini 웹 측 누적 세션 자동 정리(기본 비활성화, 활성화 시 화이트리스트 방식으로 본 서비스가 직접 생성한 세션만 정리하고 고정 세션은 보존하며 사용자가 수동 생성한 세션은 건드리지 않음)
 - [x] [issues #2](https://github.com/xwteam/gemini2api/issues/2) 사용자 지정 Gemini Gem 지원(패널 목록/생성/수정/삭제 + 모델 이름으로 노출)
 - [x] [issues #6](https://github.com/xwteam/gemini2api/issues/6) [#7](https://github.com/xwteam/gemini2api/issues/7) 네이티브 Gemini 확장 사고 지원(`reasoning_effort`로 활성화, 사고가 프레임 단위로 스트리밍되어 답변보다 먼저 표시 + 모델 테스트 패널 "사고" 토글 + 원클릭 끄기, 일반 채팅에 영향 없음)
 - [x] API 관리 페이지 Gemini 폴백 토글(즉시 온/오프 및 영구 저장, .env 수정·재시작 불필요)
@@ -662,6 +664,7 @@ PR과 Issue를 환영합니다.
     <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
     <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
     <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
+    <td align="center"><a href="https://github.com/Gentle-Lijie"><img src="https://github.com/Gentle-Lijie.png?size=128" width="64" height="64" alt="Gentle-Lijie"><br><sub><b>@Gentle-Lijie</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/19">issue #23 / PR #19–24</a></sub></td>
   </tr>
 </table>
 </div>
@@ -678,6 +681,8 @@ PR과 Issue를 환영합니다.
 아울러 [@itachi114514](https://github.com/itachi114514) 님의 [PR #17](https://github.com/xwteam/gemini2api/pull/17)에도 감사드립니다. 관리 키(`ADMIN_API_KEY`)를 별도로 설정했을 때 모델 테스트 페이지에서 401이 반환되는 문제를 수정해 주셨습니다. 이 커밋은 그대로 병합되어 [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58)으로 릴리스되었습니다.
 
 또한 [@mkbyme](https://github.com/mkbyme) 님이 [PR #18](https://github.com/xwteam/gemini2api/pull/18)에서 베트남어(Tiếng Việt) 번역을 제공해 주셨습니다. 관리 패널의 베트남어 UI는 이 번역을 바탕으로 프로젝트의 기존 다국어 구조에 맞게 다시 작성해 [v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59)에 포함했습니다. 같은 PR에서 pip-audit로 짚어 주신 의존성 취약점은 v1.6.58 보안 업데이트로 이어졌습니다.
+
+또한 [@Gentle-Lijie](https://github.com/Gentle-Lijie) 님께도 감사드립니다. [issue #23](https://github.com/xwteam/gemini2api/issues/23)(자동 정리가 사용자의 웹 세션을 잘못 삭제하던 문제, [v1.6.60](https://github.com/xwteam/gemini2api/releases/tag/v1.6.60)에서 수정)을 제보해 주셨고, [PR #19](https://github.com/xwteam/gemini2api/pull/19)(병합됨), [#20](https://github.com/xwteam/gemini2api/pull/20)(병합됨), [#22](https://github.com/xwteam/gemini2api/pull/22)(거절 응답 샘플 채택), [#21](https://github.com/xwteam/gemini2api/pull/21), [#24](https://github.com/xwteam/gemini2api/pull/24)을 제출해 주셨습니다.
 
 </details>
 

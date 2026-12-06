@@ -131,7 +131,7 @@ Level parameters per protocol (**no level specified → default level**; a reque
 ### 🔐 Security & Authentication
 
 - Auto-generated API Keys (`sk-` prefix + 32 random characters)
-- Supports both `Authorization: Bearer` and `x-api-key` authentication
+- Supports 5 authentication channels in priority order: `Authorization: Bearer` → `x-api-key` → `?token=` → `x-goog-api-key` → `?key=` (the last two are the official Gemini SDK methods and are only used as fallbacks when none of the first three supplies a key, keeping existing integrations intact); query parameters (`?key=` / `?token=`) may be recorded in reverse-proxy and container access logs, so headers are recommended; admin endpoints (`/admin/*`) do not accept the two new channels and only recognize the first three
 - Auto-generated on first deployment, customizable by users
 - **Access keys**: the administrator can issue any number of distributable inbound keys, each with its own expiry (including lazy activation that starts counting from first use), request limit, bound accounts and allowed models, and each can be disabled or revoked at any time
 - The `API_KEY` in `.env` always keeps full privileges — access keys are an **additional** layer; and an access key can only call the business API, never `/admin/*` (see [🔑 Access Keys](#-access-keys) below)
@@ -539,7 +539,7 @@ response = client.chat.completions.create(
 | POST | `/model-mapping` | Add/update model mapping |
 | DELETE | `/model-mapping/{alias}` | Delete model mapping |
 | GET | `/web-chats` | List sessions accumulated on the Gemini web side per account (read-only) |
-| POST | `/cleanup-web-chats` | Manually trigger cleanup of expired web sessions (runs asynchronously in background) |
+| POST | `/cleanup-web-chats` | Manually clean up web sessions (lists sessions to be deleted for confirmation first) |
 | POST | `/playground/chat/completions` | Chat endpoint used by the Playground: authenticated with the admin key, same request and response format as `/v1/chat/completions` |
 
 > The six `/admin/access-keys` endpoints are documented under [🔑 Access Keys](#-access-keys) below.
@@ -682,10 +682,10 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 | `USAGE_STATS_INTERVAL` | ❌ | `300` | Snapshot collection interval (seconds) |
 | `USAGE_STATS_RETENTION_DAYS` | ❌ | `30` | Historical data retention (days) |
 | `MODEL_WHITELIST` | ❌ | — | Model whitelist (comma-separated; empty = no filtering; when set, filters each `/models` list; writing either old names or new real names works interchangeably as the same model/family) |
-| `CHAT_CLEANUP_ENABLED` | ❌ | `true` | Enable auto-cleanup of Gemini web sessions |
-| `CHAT_CLEANUP_KEEP_HOURS` | ❌ | `24.0` | Web session retention (hours); older ones are cleaned up |
-| `CHAT_CLEANUP_INTERVAL_HOURS` | ❌ | `6.0` | Auto-cleanup task run interval (hours) |
-| `CHAT_CLEANUP_SKIP_PINNED` | ❌ | `true` | Skip pinned sessions during cleanup |
+| `CHAT_CLEANUP_ENABLED` | ❌ | `false` | Enable auto-cleanup of web sessions (**only cleans up sessions created by this service**; off by default — explicitly set `true` in `.env` to enable) |
+| `CHAT_CLEANUP_KEEP_HOURS` | ❌ | `24.0` | Web session retention (hours); older ones are cleaned up (effective only when auto-cleanup is enabled, and only applies to sessions created by this service) |
+| `CHAT_CLEANUP_INTERVAL_HOURS` | ❌ | `6.0` | Auto-cleanup task run interval (hours; effective only when auto-cleanup is enabled) |
+| `CHAT_CLEANUP_SKIP_PINNED` | ❌ | `true` | Skip pinned sessions during cleanup (effective only when auto-cleanup is enabled) |
 | `ADMIN_API_KEY` | ❌ | — | Separate auth key for the admin panel / `/admin` (empty falls back to `API_KEY`) |
 | `CORS_ALLOW_ORIGINS` | ❌ | `*` | CORS allowed origins (comma-separated; `*` means all) |
 | `CORS_ALLOW_CREDENTIALS` | ❌ | `true` | Whether CORS allows credentials |
@@ -731,6 +731,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 9. 🔒 **Public Deployment Security**: v1.6.58 fixes a security issue that could allow bypassing API key authentication — please upgrade as soon as possible. It is recommended to place the service behind a reverse proxy (such as Caddy or Nginx) and bind the port in `docker-compose.yml` to `"127.0.0.1:5918:5918"` so that only the local reverse proxy can reach it, rather than exposing the service port directly to the public internet.
 
+10. **Web Session Cleanup**: Starting from v1.6.60, automatic web session cleanup is disabled by default (`CHAT_CLEANUP_ENABLED=false`); set `CHAT_CLEANUP_ENABLED=true` explicitly in `.env` if you want it enabled. When enabled, it uses a whitelist and **only deletes upstream sessions created by this service**, so sessions you created manually on `gemini.google.com` cannot be touched by design, and anything with uncertain ownership is never deleted. Historical sessions from before upgrading are not in the whitelist and will not be touched by auto-cleanup; time-based cleanup remains available as a manual one-off admin operation that lists the sessions to be deleted for confirmation first. Please note that older versions (v1.6.59 and earlier) deleted all expired unpinned sessions indiscriminately — if you ran an older version with your personal Google account, please be aware.
+
 ---
 
 ## 🗺 Roadmap
@@ -749,7 +751,7 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 - [x] API Key management (third-party model keys)
 - [x] Unified forwarding engine (single interface for all models)
 - [x] Model mapping (alias → actual model)
-- [x] Auto-cleanup of accumulated web sessions (periodically delete old sessions, keep pinned)
+- [x] Auto-cleanup of accumulated Gemini web sessions (off by default; when enabled, whitelist-based cleanup only removes sessions created by this service, keeps pinned ones, and never touches user-created sessions)
 - [ ] Image/file upload support
 - [x] [issues #2](https://github.com/xwteam/gemini2api/issues/2) Custom Gemini Gem support (panel list / create / update / delete + expose as a model name)
 - [x] [issues #6](https://github.com/xwteam/gemini2api/issues/6) [#7](https://github.com/xwteam/gemini2api/issues/7) Native Gemini extended thinking (enable via `reasoning_effort`; reasoning streams frame-by-frame before the answer + "Thinking" toggle in the Playground panel + one-click off, never affects normal chat)
@@ -779,6 +781,7 @@ PRs and Issues welcome.
     <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
     <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
     <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
+    <td align="center"><a href="https://github.com/Gentle-Lijie"><img src="https://github.com/Gentle-Lijie.png?size=128" width="64" height="64" alt="Gentle-Lijie"><br><sub><b>@Gentle-Lijie</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/19">issue #23 / PR #19–24</a></sub></td>
   </tr>
 </table>
 </div>
@@ -795,6 +798,8 @@ Thanks also to [@lianjiexu08-ui](https://github.com/lianjiexu08-ui) for [PR #12]
 Thanks to [@itachi114514](https://github.com/itachi114514) for [PR #17](https://github.com/xwteam/gemini2api/pull/17), which fixed the issue where the Playground returned 401 when a separate admin key (`ADMIN_API_KEY`) was configured. This commit was merged directly and released in [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58).
 
 Thanks to [@mkbyme](https://github.com/mkbyme) for the Vietnamese (Tiếng Việt) translation in [PR #18](https://github.com/xwteam/gemini2api/pull/18). The panel's Vietnamese UI is based on it, re-implemented in the project's existing i18n structure and released in [v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59). The dependency advisories he flagged with pip-audit in the same PR also led to the v1.6.58 security update.
+
+Thanks to [@Gentle-Lijie](https://github.com/Gentle-Lijie) for reporting [issue #23](https://github.com/xwteam/gemini2api/issues/23) (auto-cleanup mistakenly deleting users' own web sessions, fixed in [v1.6.60](https://github.com/xwteam/gemini2api/releases/tag/v1.6.60)) and submitting [PR #19](https://github.com/xwteam/gemini2api/pull/19) (merged), [#20](https://github.com/xwteam/gemini2api/pull/20) (merged), [#22](https://github.com/xwteam/gemini2api/pull/22) (refusal samples adopted), [#21](https://github.com/xwteam/gemini2api/pull/21), and [#24](https://github.com/xwteam/gemini2api/pull/24).
 
 </details>
 

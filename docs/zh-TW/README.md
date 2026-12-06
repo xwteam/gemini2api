@@ -132,7 +132,7 @@
 ### 🔐 安全與認證
 
 - API Key 自動生成（`sk-` 前綴 + 32 位隨機字元）
-- 支援 `Authorization: Bearer` 和 `x-api-key` 兩種認證方式
+- 支援 5 種認證通道，依優先順序讀取：`Authorization: Bearer` → `x-api-key` → `?token=` → `x-goog-api-key` → `?key=`（後兩條為 Gemini 官方 SDK 標準方式，僅在前三條未提供金鑰時兜底，不影響既有接法）；查詢參數（`?key=` / `?token=`）可能進入反向代理與容器存取日誌，建議優先使用請求標頭；管理介面 `/admin/*` 不認後兩條新通道，僅認前三條
 - 首次部署自動生成密鑰，使用者可自訂修改
 - **存取金鑰**：管理員可簽發多把可分送的入站金鑰，每把獨立設定有效期（支援「自首次使用起算」的惰性啟動）、請求數上限、綁定帳號與可用模型，隨時可停用或撤銷
 - `.env` 的 `API_KEY` 始終保有全部權限，存取金鑰只是**附加**的一層；且存取金鑰只能呼叫業務 API，存取不到 `/admin/*`（詳見下文 [🔑 存取金鑰](#-存取金鑰)）
@@ -540,7 +540,7 @@ response = client.chat.completions.create(
 | POST | `/model-mapping` | 新增/更新模型映射 |
 | DELETE | `/model-mapping/{alias}` | 刪除模型映射 |
 | GET | `/web-chats` | 列出帳號在 Gemini 網頁端堆積的會話（唯讀） |
-| POST | `/cleanup-web-chats` | 手動觸發清理超期網頁會話（後台非同步執行） |
+| POST | `/cleanup-web-chats` | 手動清理網頁會話（會先列出將刪除的會話供確認） |
 | POST | `/playground/chat/completions` | 模型測試頁使用的對話介面：管理金鑰鑑權，請求與回應格式與 `/v1/chat/completions` 相同 |
 
 > 存取金鑰的 6 個 `/admin/access-keys` 端點見下文 [🔑 存取金鑰](#-存取金鑰)。
@@ -680,10 +680,10 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 | `USAGE_STATS_INTERVAL` | ❌ | `300` | 快照採集間隔（秒） |
 | `USAGE_STATS_RETENTION_DAYS` | ❌ | `30` | 歷史數據保留天數 |
 | `MODEL_WHITELIST` | ❌ | — | 模型白名單（逗號分隔，為空則不過濾；非空時過濾各 `/models` 列表；寫舊名或新真實名字完全互通，按同一個模型／模型族比對） |
-| `CHAT_CLEANUP_ENABLED` | ❌ | `true` | 啟用 Gemini 網頁端會話自動清理 |
-| `CHAT_CLEANUP_KEEP_HOURS` | ❌ | `24.0` | 網頁會話保留時長（小時），超過則清理 |
-| `CHAT_CLEANUP_INTERVAL_HOURS` | ❌ | `6.0` | 自動清理任務運行間隔（小時） |
-| `CHAT_CLEANUP_SKIP_PINNED` | ❌ | `true` | 清理時跳過置頂會話 |
+| `CHAT_CLEANUP_ENABLED` | ❌ | `false` | 啟用網頁會話自動清理（**只清理本服務自己建立的會話**；預設關閉，需在 `.env` 明確設為 `true` 開啟） |
+| `CHAT_CLEANUP_KEEP_HOURS` | ❌ | `24.0` | 網頁會話保留時長（小時），超過則清理（僅在開啟自動清理後生效，且只作用於本服務建立的會話） |
+| `CHAT_CLEANUP_INTERVAL_HOURS` | ❌ | `6.0` | 自動清理任務運行間隔（小時，僅在開啟自動清理後生效） |
+| `CHAT_CLEANUP_SKIP_PINNED` | ❌ | `true` | 清理時跳過置頂會話（僅在開啟自動清理後生效） |
 | `ADMIN_API_KEY` | ❌ | — | 管理面板/`/admin` 獨立鑑權 key（留空則回退用 `API_KEY`） |
 | `CORS_ALLOW_ORIGINS` | ❌ | `*` | CORS 允許來源（逗號分隔，`*` 表示全部） |
 | `CORS_ALLOW_CREDENTIALS` | ❌ | `true` | CORS 是否允許攜帶憑據 |
@@ -729,6 +729,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 9. 🔒 **公網部署安全**：v1.6.58 修復了一個可繞過 API 金鑰的安全問題，請儘快升級。建議將服務放在反向代理（Caddy、Nginx 等）之後，並將 `docker-compose.yml` 的連接埠改為 `"127.0.0.1:5918:5918"`，只讓本機的反向代理存取，不要將服務連接埠直接暴露到公網。
 
+10. **網頁會話清理**：自 v1.6.60 起，網頁會話自動清理預設關閉（`CHAT_CLEANUP_ENABLED=false`），如需自動清理請在 `.env` 中明確設定 `CHAT_CLEANUP_ENABLED=true`。開啟後採用白名單機制，**只刪除本服務自己建立的上游會話**，從機制上不會碰觸使用者在 `gemini.google.com` 網頁上手動建立的會話，任何不確定歸屬的情形一律不刪；升級前已有的歷史會話不在白名單內，自動清理不會碰它們，按時間清理保留為管理端的手動一次性操作，執行前會先列出將被刪除的會話供確認。請注意：舊版本（v1.6.59 及以前）的自動清理會無差別刪除帳號下所有超期未置頂會話，曾用自己常用 Google 帳號跑過舊版本的使用者請留意。
+
 ---
 
 ## 🗺 開發路線
@@ -748,7 +750,7 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 - [x] 統一轉發引擎（一個介面呼叫所有大模型）
 - [x] 模型對應（別名→實際模型名）
 - [ ] 圖片/檔案上傳支援
-- [x] 自動清理網頁端堆積會話（定時刪除舊會話，置頂保留）
+- [x] 自動清理 Gemini 網頁端堆積會話（預設關閉，開啟後白名單僅清理本服務自己建立的會話、保留置頂，不碰使用者手動建立的會話）
 - [x] [issues #2](https://github.com/xwteam/gemini2api/issues/2) 自訂 Gemini Gem 支援（管理面板列出/新建/修改/刪除 + 暴露為模型名呼叫）
 - [x] [issues #6](https://github.com/xwteam/gemini2api/issues/6) [#7](https://github.com/xwteam/gemini2api/issues/7) 原生 Gemini 擴展思考支援（`reasoning_effort` 開啟，思考過程逐幀串流、先於答案顯示 + 模型測試面板「思考」開關 + 一鍵關不影響一般聊天）
 - [x] API 管理頁 Gemini 兜底一鍵開關（即時開/關兜底鏈並持久化，無需改 .env 重啟）
@@ -777,6 +779,7 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
     <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
     <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
     <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
+    <td align="center"><a href="https://github.com/Gentle-Lijie"><img src="https://github.com/Gentle-Lijie.png?size=128" width="64" height="64" alt="Gentle-Lijie"><br><sub><b>@Gentle-Lijie</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/19">issue #23 / PR #19–24</a></sub></td>
   </tr>
 </table>
 </div>
@@ -793,6 +796,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 感謝 [@itachi114514](https://github.com/itachi114514) 在 [PR #17](https://github.com/xwteam/gemini2api/pull/17) 裡修復了單獨設定管理金鑰（`ADMIN_API_KEY`）時模型測試頁傳回 401 的問題。此提交已直接併入，並隨 [v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58) 發布。
 
 感謝 [@mkbyme](https://github.com/mkbyme) 在 [PR #18](https://github.com/xwteam/gemini2api/pull/18) 提供越南語（Tiếng Việt）翻譯：管理面板的越南語介面以這份翻譯為底稿，依專案原有的多語言結構重寫後隨 [v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59) 發布；他在同一個 PR 裡用 pip-audit 指出的依賴漏洞，也促成了 v1.6.58 的安全更新。
+
+感謝 [@Gentle-Lijie](https://github.com/Gentle-Lijie) 回報了 [issue #23](https://github.com/xwteam/gemini2api/issues/23)（自動清理會誤刪使用者自己的網頁會話，已在 [v1.6.60](https://github.com/xwteam/gemini2api/releases/tag/v1.6.60) 修復），並提交了 [PR #19](https://github.com/xwteam/gemini2api/pull/19)（已合併）、[#20](https://github.com/xwteam/gemini2api/pull/20)（已合併）、[#22](https://github.com/xwteam/gemini2api/pull/22)（拒答樣本已採納）、[#21](https://github.com/xwteam/gemini2api/pull/21)、[#24](https://github.com/xwteam/gemini2api/pull/24)。
 
 </details>
 

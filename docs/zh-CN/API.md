@@ -4,7 +4,7 @@
 
 ## 认证
 
-所有 API 请求都需要进行身份验证。支持两种认证方式：
+所有 API 请求都需要进行身份验证。支持请求头与查询参数共 5 条认证通道（含 Gemini 官方 SDK 标准的 `x-goog-api-key` 请求头与 `?key=` 查询参数，以及历史兼容的 `?token=` 查询参数）：
 
 ### 方式 1：Authorization Header（推荐）
 
@@ -19,6 +19,26 @@ curl -H "Authorization: Bearer sk-你的API密钥" \
 curl -H "x-api-key: sk-你的API密钥" \
   http://localhost:5918/openai/v1/models
 ```
+
+### 方式 3：x-goog-api-key Header（Gemini 官方 SDK）
+
+```bash
+curl -H "x-goog-api-key: sk-你的API密钥" \
+  http://localhost:5918/gemini/v1beta/models
+```
+
+### 方式 4：`?key=` 查询参数（Gemini 官方 SDK）
+
+```bash
+curl "http://localhost:5918/gemini/v1beta/models?key=sk-你的API密钥"
+```
+
+### 认证通道优先级与注意事项
+
+- **通道优先级（共 5 条）**：`Authorization: Bearer` → `x-api-key` → `?token=` → `x-goog-api-key` → `?key=`。
+  - 前三条为历史通道，顺序保持不变；新增的 `x-goog-api-key` 与 `?key=`（Gemini 官方 SDK 标准认证方式）只在前三条都没给出密钥时才兜底读取，不会打断「SDK 里填占位密钥 + 真实密钥放 `?token=`」的既有接法。
+- **管理接口限制**：管理接口 `/admin/*` **不认** `x-goog-api-key` 和 `?key=` 这两条新通道，只认前三条（`Authorization: Bearer`、`x-api-key`、`?token=`）。
+- **安全提醒**：把密钥放在查询参数里（`?key=` / `?token=`）时，密钥可能出现在反向代理和容器的访问日志里，建议优先使用请求头传递密钥。
 
 ### 获取 API Key
 
@@ -1499,9 +1519,11 @@ curl http://localhost:5918/admin/web-chats \
 
 ### POST /admin/cleanup-web-chats
 
-手动触发清理超过指定时长的网页会话。
+手动触发按时间范围清理网页会话（后台异步执行，立即返回）。
 
-后台异步执行清理任务，立即返回。可配置保留时长和是否跳过置顶会话。清理任务会循环执行直到所有超期会话被删除。
+- **自动清理默认关闭且采用白名单机制**：`CHAT_CLEANUP_ENABLED` 默认值为 `false`。开启自动清理后，服务端仅按白名单清理**本服务自己创建的上游会话**，不会删除用户在 `gemini.google.com` 网页上手动创建的会话（任何不确定情形一律不删）。
+- **历史会话与手动一次性清理**：升级前就堆在账号里的历史会话不在白名单内，自动清理碰不到。按时间范围的全量清理保留为管理端的**手动一次性操作**，会先列出将要删除的会话供确认后再执行。
+- **参数配置**：可配置保留时长（`keep_hours`）和是否跳过置顶会话（`skip_pinned`）。
 
 **请求体**：
 

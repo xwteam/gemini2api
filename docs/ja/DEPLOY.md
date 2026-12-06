@@ -104,7 +104,7 @@ MAX_CONCURRENT_PER_ACCOUNT=8
 | `USAGE_STATS_INTERVAL` | スナップショット採集間隔（秒） | 300 |
 | `USAGE_STATS_RETENTION_DAYS` | 履歴データの保持日数 | 30 |
 | `MODEL_WHITELIST` | モデルホワイトリスト（カンマ区切り、空でフィルタなし；非空時は各 `/models` 一覧をフィルタ；旧名と Web 実名のどちらを書いても同一モデル／ファミリーとして相互に通用） | — |
-| `CHAT_CLEANUP_ENABLED` | Gemini ウェブ側セッションの自動クリーンアップを有効化 | true |
+| `CHAT_CLEANUP_ENABLED` | ウェブ会話の自動クリーンアップを有効化。既定は無効。有効時も本サービスが作成した会話のみ削除 | false |
 | `CHAT_CLEANUP_KEEP_HOURS` | ウェブセッションの保持時間（時間） | 24.0 |
 | `CHAT_CLEANUP_INTERVAL_HOURS` | 自動クリーンアップタスクの実行間隔（時間） | 6.0 |
 | `CHAT_CLEANUP_SKIP_PINNED` | クリーンアップ時にピン留めセッションをスキップ | true |

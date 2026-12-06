@@ -129,7 +129,7 @@
 ### 🔐 セキュリティと認証
 
 - 自動生成 API キー（`sk-` プレフィックス + 32 ランダム文字）
-- `Authorization: Bearer` と `x-api-key` の両方の認証方式をサポート
+- 5 種類の認証チャネルをサポートし、`Authorization: Bearer` → `x-api-key` → `?token=` → `x-goog-api-key` → `?key=` の優先順で読み取ります（後ろの 2 つは Gemini 公式 SDK の標準方式で、前の 3 つにキーが指定されていない場合のみフォールバックとして機能し、既存の接続方法を壊しません）。クエリパラメータ（`?key=` / `?token=`）はリバースプロキシやコンテナのアクセスログに記録されるおそれがあるため、リクエストヘッダーの利用を推奨します。管理エンドポイント `/admin/*` は新しい 2 チャネルを受け付けず、前の 3 つのみ認識します
 - 初回デプロイ時に自動生成、ユーザーがカスタマイズ可能
 - **アクセスキー**：管理者が配布用の受信キーを任意の本数だけ発行できます。キーごとに有効期限（「初回利用から数え始める」遅延アクティベーション対応）、リクエスト上限、バインドするアカウント、許可するモデルを個別に設定でき、いつでも無効化・削除できます
 - `.env` の `API_KEY` は常に全権限を保持し、アクセスキーは**追加**の層にすぎません。またアクセスキーは業務 API のみを呼び出せ、`/admin/*` には到達できません（詳細は下記 [🔑 アクセスキー](#-アクセスキー)）
@@ -537,7 +537,7 @@ response = client.chat.completions.create(
 | POST | `/model-mapping` | モデルマッピングを追加/更新 |
 | DELETE | `/model-mapping/{alias}` | モデルマッピングを削除 |
 | GET | `/web-chats` | アカウントが Gemini ウェブ側に蓄積したセッションを一覧（読み取り専用） |
-| POST | `/cleanup-web-chats` | 期限超過のウェブセッションのクリーンアップを手動トリガー（バックグラウンドで非同期実行） |
+| POST | `/cleanup-web-chats` | ウェブセッションを手動クリーンアップ（削除対象のセッションを先に一覧表示して確認） |
 | POST | `/playground/chat/completions` | モデルテストページ用のチャットエンドポイント：管理キーで認証し、リクエストとレスポンスの形式は `/v1/chat/completions` と同じ |
 
 > アクセスキーの 6 つの `/admin/access-keys` エンドポイントは下記 [🔑 アクセスキー](#-アクセスキー) に記載しています。
@@ -679,10 +679,10 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 | `USAGE_STATS_INTERVAL` | ❌ | `300` | スナップショット採集間隔（秒） |
 | `USAGE_STATS_RETENTION_DAYS` | ❌ | `30` | 履歴データの保持日数 |
 | `MODEL_WHITELIST` | ❌ | — | モデルホワイトリスト（カンマ区切り、空の場合はフィルタしない；非空時は各 `/models` 一覧をフィルタ；旧名と Web 実名のどちらを書いても同一モデル／ファミリーとして相互に通用します） |
-| `CHAT_CLEANUP_ENABLED` | ❌ | `true` | Gemini ウェブ側セッションの自動クリーンアップを有効化 |
-| `CHAT_CLEANUP_KEEP_HOURS` | ❌ | `24.0` | ウェブセッションの保持時間（時間）、超過分をクリーンアップ |
-| `CHAT_CLEANUP_INTERVAL_HOURS` | ❌ | `6.0` | 自動クリーンアップタスクの実行間隔（時間） |
-| `CHAT_CLEANUP_SKIP_PINNED` | ❌ | `true` | クリーンアップ時にピン留めセッションをスキップ |
+| `CHAT_CLEANUP_ENABLED` | ❌ | `false` | ウェブセッションの自動クリーンアップを有効化（**本サービス自身が作成したセッションのみを削除**。既定は無効、`.env` で明示的に `true` に設定して有効化） |
+| `CHAT_CLEANUP_KEEP_HOURS` | ❌ | `24.0` | ウェブセッションの保持時間（時間）、超過分をクリーンアップ（自動クリーンアップ有効時のみ適用、本サービスが作成したセッションのみ対象） |
+| `CHAT_CLEANUP_INTERVAL_HOURS` | ❌ | `6.0` | 自動クリーンアップタスクの実行間隔（時間、自動クリーンアップ有効時のみ適用） |
+| `CHAT_CLEANUP_SKIP_PINNED` | ❌ | `true` | クリーンアップ時にピン留めセッションをスキップ（自動クリーンアップ有効時のみ適用） |
 | `ADMIN_API_KEY` | ❌ | — | 管理パネル/`/admin` 専用認証キー（空の場合は `API_KEY` にフォールバック） |
 | `CORS_ALLOW_ORIGINS` | ❌ | `*` | CORS 許可オリジン（カンマ区切り、`*` ですべて許可） |
 | `CORS_ALLOW_CREDENTIALS` | ❌ | `true` | CORS で資格情報の送信を許可するか |
@@ -728,6 +728,8 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 
 9. 🔒 **公開デプロイのセキュリティ**：v1.6.58 で API キー認証をバイパスできてしまうセキュリティ問題を修正しました。できるだけ早くアップグレードしてください。サービスはリバースプロキシ（Caddy、Nginx など）の背後に配置し、`docker-compose.yml` のポートを `"127.0.0.1:5918:5918"` に変更してローカルのリバースプロキシからのみアクセスできるようにし、サービスポートをインターネットに直接公開しないことを推奨します。
 
+10. **ウェブセッションのクリーンアップ**：v1.6.60 より、ウェブセッションの自動クリーンアップは既定で無効（`CHAT_CLEANUP_ENABLED=false`）になりました。自動クリーンアップを利用する場合は `.env` に `CHAT_CLEANUP_ENABLED=true` を明示的に設定してください。有効化後はホワイトリスト方式で動作し、**本サービス自身が作成した上流セッションのみを削除**します。仕組み上、ユーザーが `gemini.google.com` のウェブ上で手動作成したセッションには触れず、帰属が不確かなセッションは一切削除しません。アップグレード前から存在する履歴セッションはホワイトリストに含まれないため自動クリーンアップの対象外となり、経過時間に基づくクリーンアップは管理側からの手動ワンタイム操作として残されています（実行前に削除対象のセッション一覧を提示して確認します）。なお、旧バージョン（v1.6.59 以前）のクリーンアップは期限超過かつ未ピン留めのセッションを無差別に削除していたため、普段使いの Google アカウントで旧バージョンを動かしていたユーザーはご留意ください。
+
 ---
 
 ## 🗺 ロードマップ
@@ -747,7 +749,7 @@ curl -X POST http://localhost:5918/admin/access-keys/3/reset-usage \
 - [x] 統一転送エンジン（単一インターフェースですべてのモデル）
 - [x] モデルマッピング（エイリアス → 実際のモデル）
 - [ ] 画像/ファイルアップロード対応
-- [x] ウェブ側蓄積セッションの自動クリーンアップ（古いセッションを定期削除、ピン留めは保持）
+- [x] Gemini ウェブ側蓄積セッションの自動クリーンアップ（既定は無効。有効時はホワイトリスト方式で本サービス自身が作成したセッションのみを定期削除し、ピン留めは保持、ユーザーの手動作成セッションには触れない）
 - [x] [issues #2](https://github.com/xwteam/gemini2api/issues/2) カスタム Gemini Gem 対応（パネルで一覧/作成/編集/削除 + モデル名として公開）
 - [x] [issues #6](https://github.com/xwteam/gemini2api/issues/6) [#7](https://github.com/xwteam/gemini2api/issues/7) ネイティブ Gemini 拡張思考対応（`reasoning_effort` で有効化、思考はフレーム単位でストリーミングされ回答より先に表示 + モデルテストパネルの「思考」トグル + ワンクリックでオフ、通常チャットに影響なし）
 - [x] API 管理ページの Gemini フォールバックトグル（即時オン/オフ・永続化、.env 編集・再起動不要）
@@ -776,6 +778,7 @@ PR と Issue を歓迎します。
     <td align="center"><a href="https://github.com/Cznorth"><img src="https://github.com/Cznorth.png?size=128" width="64" height="64" alt="Cznorth"><br><sub><b>@Cznorth</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/16">PR #16</a></sub></td>
     <td align="center"><a href="https://github.com/itachi114514"><img src="https://github.com/itachi114514.png?size=128" width="64" height="64" alt="itachi114514"><br><sub><b>@itachi114514</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/17">PR #17</a></sub></td>
     <td align="center"><a href="https://github.com/mkbyme"><img src="https://github.com/mkbyme.png?size=128" width="64" height="64" alt="mkbyme"><br><sub><b>@mkbyme</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/18">PR #18</a></sub></td>
+    <td align="center"><a href="https://github.com/Gentle-Lijie"><img src="https://github.com/Gentle-Lijie.png?size=128" width="64" height="64" alt="Gentle-Lijie"><br><sub><b>@Gentle-Lijie</b></sub></a><br><sub><a href="https://github.com/xwteam/gemini2api/pull/19">issue #23 / PR #19–24</a></sub></td>
   </tr>
 </table>
 </div>
@@ -792,6 +795,8 @@ PR と Issue を歓迎します。
 さらに、[@itachi114514](https://github.com/itachi114514) さんによる [PR #17](https://github.com/xwteam/gemini2api/pull/17) にも感謝します。管理キー（`ADMIN_API_KEY`）を個別に設定している場合にモデルテストページで 401 が返る問題を修正してくれました。このコミットはそのままマージされ、[v1.6.58](https://github.com/xwteam/gemini2api/releases/tag/v1.6.58) としてリリースされています。
 
 また、[@mkbyme](https://github.com/mkbyme) さんには [PR #18](https://github.com/xwteam/gemini2api/pull/18) でベトナム語（Tiếng Việt）の翻訳を提供していただきました。管理パネルのベトナム語 UI はこの翻訳をベースに、プロジェクト既存の多言語構成に合わせて書き直し、[v1.6.59](https://github.com/xwteam/gemini2api/releases/tag/v1.6.59) でリリースしました。同じ PR で pip-audit により指摘いただいた依存関係の脆弱性は、v1.6.58 のセキュリティ更新にもつながりました。
+
+さらに、[@Gentle-Lijie](https://github.com/Gentle-Lijie) さんにも感謝します。[issue #23](https://github.com/xwteam/gemini2api/issues/23)（自動クリーンアップがユーザー自身のウェブセッションを誤って削除してしまう問題、[v1.6.60](https://github.com/xwteam/gemini2api/releases/tag/v1.6.60) で修正）を報告し、[PR #19](https://github.com/xwteam/gemini2api/pull/19)（マージ済み）、[#20](https://github.com/xwteam/gemini2api/pull/20)（マージ済み）、[#22](https://github.com/xwteam/gemini2api/pull/22)（拒否応答サンプルを採用）、[#21](https://github.com/xwteam/gemini2api/pull/21)、[#24](https://github.com/xwteam/gemini2api/pull/24) を提出していただきました。
 
 </details>
 
