@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Docker-20.10+-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker">
   <img src="https://img.shields.io/badge/Chrome%20%7C%20Edge-Latest-4285F4?style=flat-square&logo=googlechrome&logoColor=white" alt="Browser">
   <img src="https://img.shields.io/badge/License-Non--Commercial-red?style=flat-square" alt="License">
-  <img src="https://img.shields.io/badge/version-v1.6.60-success?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-v1.6.61-success?style=flat-square" alt="Version">
 </p>
 
 <p>
@@ -65,6 +65,7 @@
 
 | 日期 | 更新内容 |
 |------|----------|
+| 2026-12-06 12:23:09 | v1.6.61 - 🧮 **修清理的一处误报**：账号一条网页会话都没有时不再被当成「列表拉取失败」（真机实证谷歌此时返回空列表），dry-run 不再对干净账号提示「没列全」。只影响提示与名单确认，不影响删除安全性。 |
 | 2026-12-06 12:15:25 | v1.6.60 - 🛑 **清理不再误删自己的会话（请升级）**：网页会话清理改为白名单，只删本服务自己创建的会话且默认关闭（CHAT_CLEANUP_ENABLED=false）；支持 Gemini 官方 SDK 的 x-goog-api-key 与 ?key= 兜底认证；带 tools 的流式回复补发正文事件，同时不再一律把账号不可用报成会话过期并新增两条拒答套话识别（感谢 @Gentle-Lijie，issue #23 / PR #19、#20、#22）。 |
 | 2026-12-03 08:58:16 | v1.6.59 - 🇻🇳 **面板新增越南语**：管理面板新增 Tiếng Việt（排在语言列表最后，默认仍是简体中文）；登录页改为跟随面板语言并加了同一个语言切换器；六种语言的键集合由测试保证一致（越南语翻译感谢 @mkbyme，PR #18）。 |
 | 2026-12-03 08:49:55 | v1.6.58 - 🔒 **安全更新（请尽快升级）**：修复特定请求下不带密钥也能调用业务接口的问题（端口直接暴露在公网时影响最大，管理接口不受影响）；升级 FastAPI 0.165 / Starlette 1.10；模型测试页支持单独设置的管理密钥（感谢 @itachi114514，PR #17）。 |
@@ -74,7 +75,6 @@
 | 2026-11-24 22:02:00 | v1.6.54 - 🏷️ **模型列表直出网页真名并按账号实时同步**：谷歌改名后，各接口与面板模型列表现直接列出真实名称 gemini-auto、gemini-4-hydrogen、gemini-4-neon 与 gemini-4-carbon（原 4 Argon），后续随网站自动更新。各账号独立维护自己的实时模型，列表取可用或密钥绑定账号的并集，请求只发往持有该模型的账号。旧名、无版本别名与历史真名继续可用，白名单、熔断与计费互通，并修复 4 Carbon 错名且超时调为 300 秒。 |
 | 2026-11-24 20:30:00 | v1.6.53 - 🔑 **谷歌改版后恢复登录**：11 月 20 日起谷歌要求整套 Cookie（含 gemini.google.com 的 OSID），只给 __Secure-1PSID/1PSIDTS 会被跳到登录页，旧版却把登录页当成登录成功，一直以访客身份运行（只剩一个 Auto 模型，其他模型报 400）。现在接收整套 Cookie 并按各自域名发送，被跳到登录页会如实报过期并提示处理方法；浏览器插件需升级到 1.4.0，或在面板粘贴整段 Cookie。GHCR 镜像新增 arm64 |
 | 2026-10-27 11:41:00 | v1.6.52 - 🎚️ **模型名后缀选思考档位**：只能填模型名、填不了推理参数的客户端，写 gemini-pro@think=high 就能选档（none / low / medium / high），OpenAI chat、Responses、Anthropic 三个接口通用，后缀优先于请求体里的思考参数 |
-| 2026-10-27 11:17:00 | v1.6.51 - 🧹 **回答里不再夹着引用标记**：带附件或联网检索的回答里，谷歌会插入 [cite_start]、[cite: 1] 这类引用标记（网页里显示成引用小标），过去原样传给客户端（实测带图问颜色回「红色[cite: 1]」）；现在流式、非流式都剥掉，流式还会扣住只到一半的标记，[cite: 附录] 这类正文原样保留 |
 
 </details>
 
