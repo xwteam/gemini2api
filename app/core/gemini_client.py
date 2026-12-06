@@ -3110,6 +3110,12 @@ class GeminiWebClient:
             payload = json.dumps([recent, None, [flag, None, 1]])
             raw = await self._batchexecute(rpc_id, payload)
             body = self._parse_wrb_body(raw, rpc_id)
+            if isinstance(body, list) and not body:
+                # 真机实证（北京 2026-12-06，三个账号都验过）：账号下一条会话都没有时，
+                # 谷歌这个 RPC 回的就是**空列表** `[]`，不是缺字段、也不是报错。
+                # 当成失败的话，「这个账号真的没有会话」会被永远报成「列表拉取失败」，
+                # 名单里的条目再也不会被确认缺失（只会少删，但报给人看的东西是错的）。
+                continue
             if not isinstance(body, list) or len(body) < 3:
                 ok = False
                 continue

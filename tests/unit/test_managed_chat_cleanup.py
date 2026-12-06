@@ -900,3 +900,29 @@ def test_env_example_documents_it_as_disabled():
 
     env = (Path(__file__).resolve().parents[2] / ".env.example").read_text(encoding="utf-8")
     assert "CHAT_CLEANUP_ENABLED=false" in env
+
+
+def test_an_account_with_no_conversations_is_not_reported_as_a_failed_listing():
+    """真机实证（2026-12-06）：账号下一条会话都没有时，谷歌的列会话 RPC 回的是空列表 `[]`。
+
+    把它当成「拉取失败」的话，dry-run 会对着一个干干净净的账号说「谷歌这次没把会话列全」，
+    名单里的条目也永远不会被确认缺失。只少删不多删，但报给人看的结论是错的。
+    """
+    import asyncio
+    import app.core.gemini_client as gc
+
+    client = gc.GeminiWebClient.__new__(gc.GeminiWebClient)
+
+    async def fake_batchexecute(rpc_id, payload, **kw):
+        return "fake-raw"
+
+    client._batchexecute = fake_batchexecute
+    client._parse_wrb_body = lambda raw, rpc_id: []          # 谷歌对空账号的真实回法
+    info, chats = asyncio.run(client._list_web_chats_detail(recent=300))
+    assert chats == []
+    assert info["ok"] is True, "空账号不是拉取失败"
+    assert info["complete"] is True, "空账号的列表当然是完整的"
+
+    client._parse_wrb_body = lambda raw, rpc_id: None        # 真失败仍要能认出来
+    info, chats = asyncio.run(client._list_web_chats_detail(recent=300))
+    assert info["ok"] is False and info["complete"] is False
