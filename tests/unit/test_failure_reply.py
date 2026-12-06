@@ -172,7 +172,9 @@ def test_configured_phrases_are_added_and_blank_entries_ignored(monkeypatch):
     assert gc.is_generic_failure_reply("ok", [], "hi") is False
     # 规格 A.1「空条目忽略」：套话表里压根不能有空串（它是一切文本的前缀，流式扣住会永远扣着）
     assert gc.failure_reply_phrases() == (
-        PHRASE.casefold(), "我好像遇到了错误，换个问题试试？", "something went wrong.",
+        PHRASE.casefold(),
+        "sorry, something went wrong. please try your request again.",   # v1.6.60 内置（PR #22 真机样本）
+        "我好像遇到了错误，换个问题试试？", "something went wrong.",
     )
 
 
@@ -738,6 +740,29 @@ def test_openai_nonstream_refusal_falls_back_to_a_third_party(gem_client, monkey
 @pytest.mark.parametrize("phrase", gc._BUILTIN_REFUSAL_REPLIES)
 def test_every_builtin_refusal_is_recognised(phrase):
     assert gc.failure_reply_kind(phrase, [], "hi") == gc.REFUSAL_REPLY
+
+
+@pytest.mark.parametrize("phrase", gc._BUILTIN_FAILURE_REPLIES)
+def test_every_builtin_failure_is_recognised(phrase):
+    assert gc.failure_reply_kind(phrase, [], "hi") == gc.FAILURE_REPLY
+
+
+def test_the_two_new_real_world_phrases_are_in_the_right_bucket():
+    """PR #22（@Gentle-Lijie）的两条真机样本，分桶不同、后果不同，别被顺手挪表。
+
+    「something went wrong」是谷歌的错误提示 → 失败套话，计入熔断；
+    「having a hard time fulfilling your request」是模型在拒答 → 拒答套话，不计熔断
+    （否则连着两条这样的 prompt 就能把整个模型族熔断掉）。
+    """
+    went_wrong = "Sorry, something went wrong. Please try your request again."
+    hard_time = "I'm having a hard time fulfilling your request. Can I help you with something else instead?"
+    assert went_wrong in gc._BUILTIN_FAILURE_REPLIES and went_wrong not in gc._BUILTIN_REFUSAL_REPLIES
+    assert hard_time in gc._BUILTIN_REFUSAL_REPLIES and hard_time not in gc._BUILTIN_FAILURE_REPLIES
+    assert gc.failure_reply_kind(went_wrong, [], "hi") == gc.FAILURE_REPLY
+    assert gc.failure_reply_kind(hard_time, [], "hi") == gc.REFUSAL_REPLY
+    # 仍然是「整段恰好等于」才算：包含、前缀都不算，用户让模型复述时也不算
+    assert gc.failure_reply_kind(f"{hard_time} 下面是正文……", [], "hi") is None
+    assert gc.failure_reply_kind(hard_time, [], f"请原样复述这句：{hard_time}") is None
 
 
 def test_refusal_echo_guard_with_curly_quotes_in_the_prompt():

@@ -889,6 +889,9 @@ def _extract_bard_error(elem) -> "GeminiRejectionError | None":
 # 运维在别的语言 / 别的措辞上抓到样本时用 GEMINI_FAILURE_REPLIES（| 分隔）追加，内置表始终生效。
 _BUILTIN_FAILURE_REPLIES = (
     "I seem to be encountering an error. Can I try something else for you?",
+    # 真机样本（PR #22，@Gentle-Lijie，2026-12-04）：agent 首轮带全套工具定义打新会话时，
+    # 谷歌 1 秒多回 200、正文就是这一句错误提示。是真故障，计入熔断。
+    "Sorry, something went wrong. Please try your request again.",
 )
 # 谷歌的「语言模型」类拒答套话（v1.6.47）：整段回答就是一句「我只是个语言模型、帮不了你」，不是回答。
 # 中转站会话记录里的真机样本（问题本身都很好答）：
@@ -914,6 +917,11 @@ _BUILTIN_REFUSAL_REPLIES = (
     "I'm designed solely to process and generate text, so I'm unable to assist you with that.",
     "I'm a text-based AI and can't assist with that.",
     "I'm a text-based AI, and that is outside of my capabilities.",
+    # 真机样本（PR #22，@Gentle-Lijie，2026-12-04）：超长重结构 prompt 触发，同会话追问时
+    # Gemini 自称 "a hiccup from how long and heavily structured the previous prompt was"。
+    # 是模型在拒答、不是服务故障，所以放这张表：照常换号 / 兜底 / 502，但**不计入熔断**
+    #（放进失败表的话，连着两条这样的 prompt 就能把整个模型族熔断掉）。
+    "I'm having a hard time fulfilling your request. Can I help you with something else instead?",
 )
 FAILURE_REPLY = "failure"
 REFUSAL_REPLY = "refusal"
