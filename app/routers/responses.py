@@ -312,6 +312,13 @@ async def _stream_gemini_response(request, prompt, model, has_tools, attachments
                 for frame in enc.text_message_start(msg_id, idx):
                     yield frame
                 full_text = item["content"][0]["text"]
+                # 官方 Responses API 语义：客户端按 output_text.delta 累积正文，
+                # done 事件里的 text 字段不少实现不读。buffered 整段产出时必须补发
+                # delta（哪怕一次全量），否则只认 delta 的客户端（Magpie 等）累积为空，
+                # 报「must contain either output text or tool calls」。
+                # 与 function_call 分支发 arguments.delta 的做法保持一致。
+                if full_text:
+                    yield enc.text_delta(msg_id, idx, full_text)
                 for frame in enc.text_message_end(msg_id, idx, full_text):
                     yield frame
         usage = {"input_tokens": estimate_tokens(prompt), "output_tokens": estimate_tokens(text)}
