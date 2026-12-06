@@ -4,6 +4,31 @@
 
 ---
 
+## [1.6.60] - 2026-12-06
+
+### Security
+
+- 🛑 **网页会话清理不再误删用户自己的会话（issue #23，数据丢失，请升级）**：此前清理循环会删掉账号下**所有**超过保留期、未置顶的网页会话，不区分是本服务产生的还是用户自己在 gemini.google.com 上手动创建的。把日常在用的谷歌账号接进反代的用户，自己的会话会被悄悄删掉。现在改为白名单：只删除本服务自己创建的上游会话，名单外的会话从机制上不可能被删；名单读不全、列表拉取失败、会话 id 解析不出来等任何不确定情形，一律选择不删。
+- 🔕 **`CHAT_CLEANUP_ENABLED` 默认改为 `false`**：清理从此需要显式开启。README 与面板设置项旁补了说明。升级后想继续自动清理的，在 `.env` 里显式写 `CHAT_CLEANUP_ENABLED=true`。
+
+### Fixed
+
+- 🔑 **Gemini 官方 SDK 的两条认证通道只做兜底，不抢占既有接法**：[#19](https://github.com/xwteam/gemini2api/pull/19) 新增了 `x-goog-api-key` 头与 `?key=` 查询参数，但把它们排在了历史通道 `?token=` 前面。官方 SDK 必定会把 `api_key` 发成 `x-goog-api-key`，而在本服务认这个头之前，那批用户唯一能用的接法是「SDK 里填占位 key + 真 key 放 `?token=`」——新通道抢先就会拿占位值去比对，升级即 401。现在前三条通道（`Authorization: Bearer` / `x-api-key` / `?token=`）顺序与返回点逐字节不变，都没给出 key 时才读新通道。管理面 `/admin/*` 不认这两条通道（官方 SDK 不会打管理接口）。请求日志的脱敏正则同步补上 `key=`。
+- 📡 **带 tools 的流式回复不再丢正文**（[#20](https://github.com/xwteam/gemini2api/pull/20)，感谢 [@Gentle-Lijie](https://github.com/Gentle-Lijie)）：带工具的流式请求正文走 buffered 整段产出，此前事件序列从 `content_part.added` 直接跳到 `output_text.done`，一个 `output_text.delta` 都不发；只按 delta 累积正文的客户端收到空内容并报「must contain either output text or tool calls」。现在补发一次全量 delta，与 `function_call` 分支发 `arguments.delta` 的做法一致。
+- 🧭 **账号不可用的原因不再一律报成「会话已过期」**：取不到会话令牌时，此前只要页面里出现 `accounts.google.com` 或 `ServiceLogin` 就判定为「被打回登录页」——而实测**正常登录的 Gemini 页面同样含有这两个字符串**。于是「页面正常、但谷歌没有下发会话令牌」（例如账号被限制、订阅到期）也会被报成会话过期，用户只能反复去换 Cookie，浏览器插件也会每分钟白推一次并收到 503。现在按页面的构建标记区分两种情形，报错如实陈述。
+
+### Added
+
+- 🧹 **按时间清理改为管理端的手动一次性操作**：升级前就堆积在账号里的会话不在白名单内、自动清理碰不到它们，因此保留了按时间清理的能力，但改成手动触发，并且会先列出将要删除的会话供确认后才执行。
+
+### Changed
+
+- 🗣 **新增两条真机拒答套话识别**（样本来自 [@Gentle-Lijie](https://github.com/Gentle-Lijie) 的 [#22](https://github.com/xwteam/gemini2api/pull/22)）：`Sorry, something went wrong. Please try your request again.` 归入失败套话（换号 + 计入模型熔断）；`I'm having a hard time fulfilling your request. Can I help you with something else instead?` 是模型拒答而非服务故障，归入拒答套话（换号、不计熔断）——放进失败表的话，连着两条这样的 prompt 就会把整个模型族熔断。
+
+### Docs
+
+- 📚 六语言 README、五语言 API.md / DEPLOY.md 同步：清理的新语义与默认值、两条新认证通道、致谢 @Gentle-Lijie。
+
 ## [1.6.59] - 2026-12-03
 
 ### Added
