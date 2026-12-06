@@ -1420,38 +1420,90 @@ curl http://localhost:5918/admin/web-chats \
 
 ### POST /admin/cleanup-web-chats
 
-指定期間に基づくウェブセッションのクリーンアップを手動でトリガーします。バックグラウンドで非同期実行され、即座にステータスを返します。
+ウェブセッションを手動でクリーンアップします。**既定はドライラン**で、削除対象の一覧を返すだけで何も削除しません。一覧を確認してから `dry_run=false` で実行します。
 
-- **自動クリーンアップはデフォルト無効・ホワイトリスト方式**：`CHAT_CLEANUP_ENABLED` のデフォルト値は `false` です。有効にした場合でもホワイトリスト方式で動作し、**本サービス自身が作成した上流セッションのみ**を削除します。ユーザーが `gemini.google.com` のウェブ上で手動作成したセッションは削除しません（不確実な状況では一切削除しません）。
-- **既存セッションと手動ワンタイム操作**：アップグレード前からアカウントに溜まっていた履歴セッションはホワイトリストに含まれないため、自動クリーンアップでは触れません。時間範囲による一括クリーンアップは管理側の**手動ワンタイム操作**として残されており、削除対象のセッションを一覧表示して確認したうえで実行できます。
+- **自動クリーンアップはデフォルト無効・ホワイトリスト方式**：`CHAT_CLEANUP_ENABLED` のデフォルト値は `false` です。有効にした場合でも、**本サービス自身が作成した上流セッションのみ**を削除します。ユーザーが `gemini.google.com` のウェブ上で手動作成したセッションは削除しません（不確実な状況では一切削除しません）。
+- **2 つの scope**：`managed`（既定）は本サービスが作成したセッションのみ。`all` はアカウント上の**すべての**期限切れセッション（**ご自身で作成したものを含む**）を一覧／削除します。`all` はアップグレード前から溜まっていた履歴セッション（ホワイトリストに入らないため自動クリーンアップでは触れません）の唯一の出口です。
+- **`scope=all` の 2 段階確認**：① `dry_run=true`（既定）で一覧と `cids` を取得。② 確認後、`dry_run=false` + `confirm=true` + `cids` を**そのまま返送**して実行します。削除対象はその一覧の中だけから取るため、「3 件見せて 7 件削除」は起こりません。
+- **一覧は不完全な場合があります**：Google は 1 ページ分しか返さずカーソルも無いため、「これで全部」は証明できません。`list_complete=false` のとき `would_delete` は下限値（`would_delete_is_lower_bound=true`）です。実行後にもう一度ドライランを行い、一覧が空になるまで繰り返してください。
 
-**リクエスト:**
+**リクエストパラメータ:**
 
+| パラメータ | 型 | 必須 | 説明 |
+|-----------|-----|------|------|
+| `keep_hours` | number | ❌ | 保持時間（時間単位、デフォルト: 24、下限 1） |
+| `skip_pinned` | boolean | ❌ | ピン留めセッションをスキップ（デフォルト: true） |
+| `scope` | string | ❌ | `managed`（既定、本サービス作成分のみ）または `all`（アカウント上の全期限切れセッション、ご自身の分を含む） |
+| `dry_run` | boolean | ❌ | 既定は `true`：一覧のみで削除しません |
+| `confirm` | boolean | ❌ | `scope=all` を実際に実行するには `true` が必須 |
+| `cids` | string[] | ❌ | ドライラン一覧のセッション id をそのまま返送。`scope=all` の実行時は**必須**。`scope=managed` でも指定すると更に絞り込みます（ホワイトリスト ∩ 一覧） |
+
+**ステップ 1：一覧を確認（何も削除しません）**
+```bash
+curl -X POST http://localhost:5918/admin/cleanup-web-chats \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-あなたのキー" \
+  -d '{"keep_hours": 24, "skip_pinned": true, "scope": "all"}'
+```
+
+**レスポンス（ドライラン、同期で返ります）:**
+
+```json
+{
+  "status": "dry-run",
+  "scope": "all",
+  "would_delete": 2,
+  "cids": ["c_aaa", "c_bbb"],
+  "list_ok": true,
+  "list_complete": true,
+  "would_delete_is_lower_bound": false,
+  "accounts": [
+    {
+      "account_id": "account-0",
+      "listed": 7,
+      "listed_limit": 300,
+      "would_delete": 2,
+      "list_ok": true,
+      "list_complete": true,
+      "to_delete": [
+        {"cid": "c_aaa", "title": "…", "pinned": false, "age_hours": 503.2, "managed": false},
+        {"cid": "c_bbb", "title": "…", "pinned": false, "age_hours": 48.6, "managed": true}
+      ]
+    }
+  ]
+}
+```
+
+**ステップ 2：確認後に実行**
 ```bash
 curl -X POST http://localhost:5918/admin/cleanup-web-chats \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer sk-あなたのキー" \
   -d '{
     "keep_hours": 24,
-    "skip_pinned": true
+    "scope": "all",
+    "dry_run": false,
+    "confirm": true,
+    "cids": ["c_aaa", "c_bbb"]
   }'
 ```
 
-**リクエストパラメータ:**
-
-| パラメータ | 型 | 必須 | 説明 |
-|-----------|-----|------|------|
-| `keep_hours` | integer | ❌ | 保持時間（時間単位、デフォルト: 24） |
-| `skip_pinned` | boolean | ❌ | ピン留めセッションをスキップ（デフォルト: true） |
-
-**レスポンス:**
+**レスポンス（実行。バックグラウンドで非同期に走り、即座に返ります）:**
 
 ```json
 {
   "status": "started",
-  "message": "Cleanup task started in background"
+  "scope": "all",
+  "confirmed": 2,
+  "message": "クリーンアップをバックグラウンドで開始しました。削除対象は確認済みの一覧からのみ取られます。詳細はサーバーログを参照してください。"
 }
 ```
+
+> [!WARNING]
+> `scope=all` は**ご自身が `gemini.google.com` 上に作成したセッション**も削除し、復元できません。まずドライランの一覧（`managed: false` の項目がご自身のもの）を確認してから実行してください。
+
+> [!NOTE]
+> 実行は非同期です（1 件削除ごとに 0.3 秒。溜まっているアカウントでは数分かかることがあります）。削除数／失敗数はサーバーログに出ます。`scope=managed` は `cids` なしでも実行できます（削除対象は元々ホワイトリスト内のみ）。`scope=all` で `cids` が無い場合は 400 を返します。
 
 ### GET /admin/access-keys
 

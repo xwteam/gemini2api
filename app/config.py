@@ -120,7 +120,11 @@ class Settings(BaseSettings):
     usage_stats_interval: int = 300
     usage_stats_retention_days: int = 30
     model_whitelist: str = ""
-    chat_cleanup_enabled: bool = True
+    # Gemini 网页端会话的自动清理。**出厂关闭**：公开仓里拿自己日常在用的主力谷歌账号接反代的
+    # 人不在少数，清理哪怕只有万分之一的误删可能也不该默认开着（issue #23 就是真实的数据丢失）。
+    # 开了之后也只删**本服务自己建的**会话（白名单，见 app/core/managed_chats.py），而且只认开启
+    # 之后记下的那些；开启之前堆在网页端的旧会话只能由人在面板上先 dry-run 核对、再确认执行。
+    chat_cleanup_enabled: bool = False
     chat_cleanup_keep_hours: float = 24.0
     chat_cleanup_interval_hours: float = 6.0
     chat_cleanup_skip_pinned: bool = True

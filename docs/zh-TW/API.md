@@ -1256,42 +1256,88 @@ curl http://localhost:5918/admin/web-chats \
 
 ### POST /admin/cleanup-web-chats
 
-手動觸發按時間範圍清理網頁會話（後台非同步執行，立即回傳）。
+手動清理網頁會話。**出廠是 dry-run**：預設只列出「將要被刪除的會話」，什麼都不刪；核對清單後再帶 `dry_run=false` 執行。
 
 - **自動清理預設關閉且採用白名單機制**：`CHAT_CLEANUP_ENABLED` 預設值為 `false`。開啟自動清理後，服務端僅依白名單清理**本服務自己建立的上游會話**，不會刪除使用者在 `gemini.google.com` 網頁上手動建立的會話（任何不確定情形一律不刪）。
-- **歷史會話與手動一次性清理**：升級前就堆在帳號裡的歷史會話不在白名單內，自動清理碰不到。按時間範圍的全量清理保留為管理端的**手動一次性操作**，會先列出將要刪除的會話供確認後再執行。
-- **參數配置**：可配置保留時長（`keep_hours`）與是否跳過置頂會話（`skip_pinned`）。
+- **兩個 scope**：`managed`（預設）只動本服務自己建立的會話；`all` 按時間列出/刪除帳號下**所有**逾期會話，**包含你自己在網頁上建的**。`all` 是升級前就堆在帳號裡的歷史會話唯一的出口（它們不在白名單內，自動清理碰不到）。
+- **`scope=all` 的兩步確認**：① `dry_run=true`（預設）拿到清單與 `cids`；② 核對後帶 `dry_run=false` + `confirm=true` + 把 `cids` **原樣回傳**執行。刪除集合嚴格只在回傳的清單裡取 —— 確認幾條就刪幾條，不會出現「清單給你看 3 條、實際刪掉 7 條」。
+- **清單可能不全**：谷歌一次只給一頁會話，沒有游標就證明不了「這就是全部」。`list_complete=false` 時 `would_delete` 只是下界（`would_delete_is_lower_bound=true`），刪完再跑一遍 dry-run，直到清單為空。
 
-**請求體：**
-```json
-{
-  "keep_hours": 24,
-  "skip_pinned": true
-}
-```
-
-**參數說明：**
+**請求體**：
 
 | 參數 | 類型 | 必填 | 說明 |
 |------|------|------|------|
-| `keep_hours` | number | ✅ | 保留時長（小時），超過此時長的待清理會話將被刪除 |
-| `skip_pinned` | boolean | ❌ | 是否跳過置頂會話（預設 true） |
+| `keep_hours` | number | ❌ | 保留多少小時內的會話，預設 24（下界 1 小時） |
+| `skip_pinned` | boolean | ❌ | 是否跳過置頂會話，預設 true |
+| `scope` | string | ❌ | `managed`（預設，只刪本服務自建的）或 `all`（帳號下所有逾期會話，含使用者自己的） |
+| `dry_run` | boolean | ❌ | 預設 `true`：只出清單不刪東西 |
+| `confirm` | boolean | ❌ | `scope=all` 真執行時必須為 `true` |
+| `cids` | string[] | ❌ | dry-run 清單裡的會話 id，原樣回傳。`scope=all` 真執行時**必填**；`scope=managed` 給了也會再收一層（白名單 ∩ 清單） |
 
-**請求：**
+**第一步：看清單（什麼都不刪）**
 ```bash
 curl -X POST http://localhost:5918/admin/cleanup-web-chats \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer sk-your-api-key" \
-  -d '{"keep_hours": 24, "skip_pinned": true}'
+  -d '{"keep_hours": 24, "skip_pinned": true, "scope": "all"}'
 ```
 
-**回應：**
+**回應（dry-run，同步回傳）**：
+```json
+{
+  "status": "dry-run",
+  "scope": "all",
+  "would_delete": 2,
+  "cids": ["c_aaa", "c_bbb"],
+  "list_ok": true,
+  "list_complete": true,
+  "would_delete_is_lower_bound": false,
+  "accounts": [
+    {
+      "account_id": "account-0",
+      "listed": 7,
+      "listed_limit": 300,
+      "would_delete": 2,
+      "list_ok": true,
+      "list_complete": true,
+      "to_delete": [
+        {"cid": "c_aaa", "title": "……", "pinned": false, "age_hours": 503.2, "managed": false},
+        {"cid": "c_bbb", "title": "……", "pinned": false, "age_hours": 48.6, "managed": true}
+      ]
+    }
+  ]
+}
+```
+
+**第二步：確認後執行**
+```bash
+curl -X POST http://localhost:5918/admin/cleanup-web-chats \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-your-api-key" \
+  -d '{
+    "keep_hours": 24,
+    "scope": "all",
+    "dry_run": false,
+    "confirm": true,
+    "cids": ["c_aaa", "c_bbb"]
+  }'
+```
+
+**回應（執行，後台非同步跑，立即回傳）**：
 ```json
 {
   "status": "started",
-  "message": "清理任務已啟動"
+  "scope": "all",
+  "confirmed": 2,
+  "message": "清理已在後台開始，刪除集合只在確認的清單裡取，結果見服務端日誌"
 }
 ```
+
+> [!WARNING]
+> `scope=all` 會刪到**你自己在 `gemini.google.com` 上建立的會話**，且無法恢復。請先看 dry-run 清單（`managed: false` 的那幾條就是你自己的），確認之後再執行。
+
+> [!NOTE]
+> 執行是後台非同步的（每刪一個間隔 0.3 秒，重度堆積帳號可能要幾分鐘）：刪了多少、失敗多少在服務端日誌裡。`scope=managed` 不帶 `cids` 也能直接執行（刪除集合本來就只在白名單裡），`scope=all` 不帶 `cids` 會回傳 400。
 
 ### GET /admin/access-keys
 

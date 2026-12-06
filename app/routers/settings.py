@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from app.config import settings
-from app.core import settings_overrides
+from app.core import settings_overrides, web_chat_cleanup
 from app.core.account_pool import account_pool, RotationStrategy
 from app.core.settings_overrides import (
     EDITABLE_FIELDS,
@@ -186,6 +186,11 @@ def _update_in_memory_settings(updates: Dict[str, Any]) -> None:
         account_pool.set_strategy(updates["rotation_strategy"])
     if "max_concurrent_per_account" in updates:
         account_pool.set_max_concurrent(updates["max_concurrent_per_account"])
+    # 网页会话清理的开关要当场生效（设置页写着「修改后立即生效」，开关说明写着「开启后每隔
+    # 清理间隔检查一次」）：清理循环以前只在启动时按这个开关建一次，出厂改成关闭之后「在面板上
+    # 打开」就永远不生效 —— 名单照记、一条也不清，直到有人手动重启（issue #23 三路审查）。
+    if "chat_cleanup_enabled" in updates:
+        web_chat_cleanup.apply_enabled(bool(updates["chat_cleanup_enabled"]))
 
 
 @router.get("", response_model=SettingsResponse)
@@ -317,6 +322,10 @@ def _rollback_memory(snapshot: Dict[str, Any]) -> None:
             account_pool.set_strategy(snapshot["rotation_strategy"])
         if "max_concurrent_per_account" in snapshot:
             account_pool.set_max_concurrent(snapshot["max_concurrent_per_account"])
+        # 保存失败要回到请求前的状态：起过的清理循环也得跟着停回去（循环每轮还会自己再看一眼
+        # 开关，所以哪怕这里漏了也不会接着删东西）
+        if "chat_cleanup_enabled" in snapshot:
+            web_chat_cleanup.apply_enabled(bool(snapshot["chat_cleanup_enabled"]))
     except Exception as e:  # noqa: BLE001
         logger.error(
             f"Failed to roll back account pool configuration after a settings error: {e}; "

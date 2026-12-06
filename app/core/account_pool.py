@@ -11,9 +11,10 @@ from datetime import datetime, timezone
 from app.core.gemini_client import (
     GeminiFailureReply, GeminiRefusalReply, GeminiWebClient, GenerationStalled, GenerationTimedOut,
     HTTPStatusError, ModelUnavailable, NO_HEALTHY_ACCOUNT_MSG, BOUND_ACCOUNT_UNAVAILABLE_MSG, PinnedAccountUnavailable,
-    PUBLIC_MODELS, is_timeout_error, model_family, route_model,
+    PUBLIC_MODELS, is_timeout_error, managed_cid_of, model_family, route_model,
 )
 from app.core import keepalive_modes
+from app.core.managed_chats import managed_chats
 from app.core.model_breaker import attempt_fingerprint, model_breaker
 from app.core.access_context import current_bound_account_ids
 from app.core.fallback import is_empty_result
@@ -297,6 +298,35 @@ class Account:
 SESSION_EXPIRED_ERROR = "Google session expired (login redirect)"
 
 
+def _record_managed_chat(account_id: str, sent: str, observed) -> None:
+    """这一轮观测到的上游会话 id 是本服务新建的 → 记进这个账号的自建会话名单（issue #23）。
+
+    口径只有一个（managed_cid_of）：观测到的 cid ≠ 这一轮传进去的 cid 就是新建的 —— 没传
+    conversation_id 的轮次自然算，续接轮上游自己另开了新会话同样算。
+
+    清理关着的时候一个字都不记、连解析都不做（出厂就是关着的，见 config.chat_cleanup_enabled）：
+    没有清理就不需要名单，也不该为此在 data/ 里多出一个文件 —— 只用业务接口、不开清理的人行为
+    逐字节不变。开了清理之后记下的会话才进名单，所以**开启之前**堆在网页端的会话自动清理永远
+    碰不到（issue #23：那些只能由人在面板上先 dry-run 核对、再显式确认的手动清理来处理）。
+    """
+    if not settings.chat_cleanup_enabled:
+        return
+    cid = managed_cid_of(sent, observed)
+    if cid and managed_chats.record(account_id, cid):
+        managed_chats.flush_soon()
+
+
+def _managed_chat_recorder(account_id: str):
+    """这个账号的记录回调（装在 client 上，见 _init_account_client）。
+
+    client 手里没有 account id，而名单必须按账号分区：不分区的话多账号池里第一个账号清理时
+    会把属于别的账号的 cid 全判成「网页里不存在」，那些会话从此永远删不掉。
+    """
+    def observe(sent: str, observed) -> None:
+        _record_managed_chat(account_id, sent, observed)
+    return observe
+
+
 def _auth_error(a: Account) -> str:
     """client 给出的「打回登录页」的具体原因（GeminiWebClient.auth_error），没有就是空串。
 
@@ -450,6 +480,10 @@ class AccountPool:
     async def _init_account_client(self, account: Account, cookies: list | None = None):
         """cookies：添加账号时带来的整套 Cookie（见 add_account），在第一次 GET /app 之前装进罐。"""
         client = GeminiWebClient(psid=account.psid, psidts=account.psidts)
+        # 本服务新建的上游会话记进这个账号的自建会话名单（白名单清理，issue #23）。
+        # client 自己不知道 account id，装在这里：名单按账号分区，不分区的话第一个账号清理时
+        # 会把属于别的账号的 cid 全判成「网页里不存在」而剔出名单。
+        client.conversation_observer = _managed_chat_recorder(account.id)
         await client.initialize(**({"cookies": cookies} if cookies is not None else {}))
         account.client = client
         if client.is_healthy:
@@ -1144,19 +1178,145 @@ class AccountPool:
                 out.append({"account_id": account.id, "error": str(e)})
         return out
 
-    async def cleanup_web_chats(self, keep_hours: float = 24.0, skip_pinned: bool = True) -> list[dict]:
-        """对所有 active 账号清理超过 keep_hours 的网页会话（置顶可保留）。"""
+    async def cleanup_web_chats(self, keep_hours: float | None = None,
+                                skip_pinned: bool | None = None,
+                                only_cids=None) -> list[dict]:
+        """**只**清理本服务自己建的、超过 keep_hours 没活动的上游会话（issue #23 的白名单清理）。
+
+        旧实现按「超过保留期 + 未置顶」删账号下的**全部**网页会话：拿自己日常在用的谷歌账号接
+        反代的人，手动在 gemini.google.com 上建的会话会被悄悄删掉。现在删除集合严格来自
+        managed_chats 名单（按账号分区），名单外的会话从机制上不可能被这条路碰到。
+
+        ``only_cids`` 给了的话再收一层：删除集合 = 名单 ∩ 这份清单（管理端 dry-run 之后带着清单
+        来执行时用，让「确认的」与「删掉的」是同一批）。None = 整份名单，自动清理循环就这么调。
+
+        失败方向一律是「不删」：名单为空就一个请求都不发；列表拉取失败 / 拉不全时不做任何
+        「名单里有、网页里没有」的判定（否则一次网络抖动就把名单清空，那些会话从此永远删不掉）；
+        连续 managed_chats.STALE_CONFIRMATIONS 轮在完整列表里确认缺失、且记录时间已超过保留期的
+        条目才剔出名单。
+
+        人工确认过的清单（可能含用户自己建的会话）走 cleanup_confirmed_web_chats。
+        """
+        keep_hours = settings.chat_cleanup_keep_hours if keep_hours is None else keep_hours
+        skip_pinned = settings.chat_cleanup_skip_pinned if skip_pinned is None else skip_pinned
+        confirmed = None if only_cids is None else {c for c in only_cids if isinstance(c, str)}
+        out = []
+        changed = False
+        for account in self._accounts:
+            if account.status != AccountStatus.ACTIVE or not account.client:
+                continue
+            try:
+                managed = managed_chats.snapshot(account.id)
+                if confirmed is not None:
+                    managed = {cid: at for cid, at in managed.items() if cid in confirmed}
+                if not managed:
+                    # 这个账号名下还没有本服务建的会话：一个上游请求都不发（也就删不到任何东西）
+                    continue
+                res = await account.client.cleanup_managed_web_chats(
+                    managed, keep_hours=keep_hours, skip_pinned=skip_pinned
+                )
+                deleted = res.get("deleted_cids") or []
+                seen = set(res.get("seen_cids") or ())
+                if deleted:
+                    managed_chats.forget(account.id, deleted)
+                    changed = True
+                # 上游还在的，连续确认缺失的计数归零（上一轮的抖动不该累计下来）
+                present = seen - set(deleted)
+                if present:
+                    managed_chats.mark_present(account.id, present)
+                    changed = True
+                forgotten: list[str] = []
+                if res.get("list_ok") and res.get("list_complete"):
+                    forgotten = managed_chats.mark_missing(
+                        account.id, res.get("missing_cids") or [], keep_hours
+                    )
+                    changed = True
+                out.append({
+                    "account_id": account.id,
+                    "managed": len(managed),
+                    "listed": res.get("listed", 0),
+                    "deleted": res.get("deleted", 0),
+                    "skipped": res.get("skipped", 0),
+                    "failed": res.get("failed", 0),
+                    # 名单里有、网页里已经没有的条目（用户自己删过）：连续确认够轮数才剔出名单
+                    "forgotten": len(forgotten),
+                    "list_ok": bool(res.get("list_ok")),
+                    "list_complete": bool(res.get("list_complete")),
+                })
+            except Exception as e:
+                out.append({"account_id": account.id, "error": str(e)})
+        if changed:
+            # 一轮清理可能改几十条，落盘只做一次、而且在线程里（别在事件循环里连着同步写）
+            await managed_chats.flush_async()
+        return out
+
+    async def plan_web_chats_cleanup(self, keep_hours: float = 24.0, skip_pinned: bool = True,
+                                     only_managed: bool = True) -> list[dict]:
+        """手动清理的 dry-run：逐账号列出**将要被删**的会话，一个都不删（issue #23 的 6）。
+
+        only_managed=False 时列的是号下所有超期会话（含用户自己建的）—— 那条执行路不可逆，
+        所以面板必须先让人看这份清单。每条都标 managed（是不是本服务自建的）。
+
+        清单同时是执行的约束：确认后把 cid 原样回传给 cleanup_confirmed_web_chats，删除集合只在
+        清单里取。每个账号还带 list_ok / list_complete / would_delete_is_lower_bound —— 拉不全时
+        数字只是下界（谷歌没有游标，证明不了「这就是全部」），调用方必须把这件事说给人听。
+        """
         out = []
         for account in self._accounts:
             if account.status != AccountStatus.ACTIVE or not account.client:
                 continue
             try:
-                res = await account.client.cleanup_old_web_chats(
-                    keep_hours=keep_hours, skip_pinned=skip_pinned
+                res = await account.client.plan_web_chats_cleanup(
+                    keep_hours=keep_hours, skip_pinned=skip_pinned,
+                    managed=managed_chats.snapshot(account.id), only_managed=only_managed,
                 )
                 out.append({"account_id": account.id, **res})
             except Exception as e:
                 out.append({"account_id": account.id, "error": str(e)})
+        return out
+
+    async def cleanup_confirmed_web_chats(self, cids, keep_hours: float = 24.0,
+                                          skip_pinned: bool = True) -> list[dict]:
+        """⚠️ 按**人工确认过的清单**删会话：清单里可能有用户自己建的（issue #23 的 6）。
+
+        改动之前就堆在网页端的旧会话不在自建名单里，自动清理永远碰不到它们 —— 这条路是它们
+        唯一的出口。所以它保留着，但两道闸：①管理端必须先 dry-run 列清单、人核对；②执行时把
+        清单里的 cid 原样回传，删除集合严格 ⊆ 这份清单（``cleanup_managed_web_chats`` 的实现本来
+        就只在给定集合里取）。这样就不会出现「清单给你看 3 条、实际删掉 7 条」：清单拉不全时
+        这一次就少删几条，再跑一遍 dry-run 接着清。
+
+        keep_hours / skip_pinned 仍然照常过一遍：dry-run 之后又被续接过的会话时间戳是新的，
+        不会被删（任何不确定都选「不删」）。
+        """
+        wanted = {cid for cid in (cids or ()) if isinstance(cid, str)}
+        out: list[dict] = []
+        if not wanted:
+            return out
+        changed = False
+        for account in self._accounts:
+            if account.status != AccountStatus.ACTIVE or not account.client:
+                continue
+            try:
+                res = await account.client.cleanup_managed_web_chats(
+                    wanted, keep_hours=keep_hours, skip_pinned=skip_pinned
+                )
+                deleted = res.get("deleted_cids") or []
+                if deleted and managed_chats.forget(account.id, deleted):
+                    changed = True
+                out.append({
+                    "account_id": account.id,
+                    "confirmed": len(wanted),
+                    "listed": res.get("listed", 0),
+                    "deleted": res.get("deleted", 0),
+                    "skipped": res.get("skipped", 0),
+                    "failed": res.get("failed", 0),
+                    "list_ok": bool(res.get("list_ok")),
+                    "list_complete": bool(res.get("list_complete")),
+                })
+            except Exception as e:
+                out.append({"account_id": account.id, "error": str(e)})
+        if changed:
+            await managed_chats.flush_async()
         return out
 
     def account_pinnable(self, account_id: str | None) -> bool:
@@ -1349,6 +1509,15 @@ class AccountPool:
     def _breaker_success(self, model: str, started_at: float) -> None:
         model_breaker.record_success(self.family_of(model), started_at=started_at)
 
+    def _note_managed_chat(self, account: Account, sent: str, observed) -> None:
+        """业务成功路径上的记录点（白名单清理，issue #23）：口径见 _record_managed_chat。
+
+        client 在**观测到会话 id 的那一刻**也会记一次（流式静默截断 / 超时 / 断连 / 失败套话那几
+        条异常路径只有它记得到，见 GeminiWebClient._note_new_conversation）。两边同一个口径、
+        记录幂等，所以记两遍没有副作用。
+        """
+        _record_managed_chat(account.id, sent, observed)
+
     async def generate(self, prompt: str, model: str, conversation_id: str = "",
                        attachments: list | None = None, gem_id: str | None = None,
                        account_id: str | None = None, extended_thinking: bool = False) -> dict:
@@ -1380,6 +1549,8 @@ class AccountPool:
                 result = await account.client.generate(prompt, model, conversation_id, attachments, gem_id,
                                                         extended_thinking)
                 live_metrics.record_request(model, (time.time() - t0) * 1000)
+                if isinstance(result, dict):
+                    self._note_managed_chat(account, conversation_id, result.get("conversation_id"))
                 empty = _is_empty_generation(result)
                 await self.release(account, success=True, empty=empty)
                 released = True
@@ -1479,6 +1650,7 @@ class AccountPool:
                     elif evt_type == "final":
                         evt = _with_account_id(evt, account)
                         final_evt = evt
+                        self._note_managed_chat(account, conversation_id, evt.get("conversation_id"))
                     yield evt
                 live_metrics.record_request(model, (time.time() - t0) * 1000)
                 # final 事件压根没来（上游中途静默截断）也算空：is_empty_result(None) 为真

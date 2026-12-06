@@ -1079,6 +1079,15 @@ BATCHEXECUTE_URL = "https://gemini.google.com/_/BardChatUi/data/batchexecute"
 # 的 host-only OSID —— 按这个口径取，与 v1.6.52 发给上传接口的那一份是同一类 Cookie。
 UPLOAD_COOKIE_URL = "https://push.clients6.google.com/upload/"
 
+# 网页会话清理的安全上限：单账号最多清这么多轮（每轮最多一页 300 条），防极端情况死循环。
+_CLEANUP_MAX_ROUNDS = 50
+
+# 「这一页可能被截断了」的保守判据：某个视图返回的条数达到我们请求的 recent 的这个比例，
+# 就按**拉不全**处理。只认 `len >= recent` 是不够的：谷歌自己的单页上限可能低于我们请求的数
+# （请求 300 只回 100），那时列表明明被截断却会被判成「完整」。没有游标就证明不了完整，所以
+# 一接近上限就当不完整 —— 代价只是少剔几条名单（会话留在上游删不掉），绝不会多删一个。
+_LIST_NEAR_LIMIT_RATIO = 0.9
+
 # ---------------------------------------------------------------------------
 # 登录页守卫（谷歌 11-20 改版）
 # ---------------------------------------------------------------------------
@@ -1098,6 +1107,24 @@ AUTH_FULL_COOKIE_REQUIRED = (
     "upgrade the browser plugin to 1.4.0 or paste the whole Cookie header in the panel"
     " / 谷歌要求完整 Cookie（含 gemini.google.com 的 OSID），请把浏览器插件升级到 1.4.0 或在面板粘贴整段 Cookie"
 )
+
+# 页面是正常的 Gemini 页面（HTTP 200、不是登录页），谷歌就是没在里面下发 SNlM0e。
+# 过去这种情况一律报「Google session expired (login redirect)」—— 页面根本不是登录页，
+# 那句话是错的。但也**不能反过来断言是账号受限**：真机对比过三种取法，
+# 登录态正常、Cookie 失效、完全不带 Cookie，拿到的都是同一个 Gemini 页面
+# （同样的 cfb2h 构建标记 boq_gemini-web-uiserver_*、都约 950KB、都含 accounts.google.com），
+# 区别只有里面有没有 SNlM0e。也就是说光凭这个页面分不出「Cookie 失效」和「账号受限」，
+# 所以文案把两种可能都说出来，让人自己先去换 Cookie、再怀疑账号。
+NO_SESSION_TOKEN_ISSUED = (
+    "The page loaded but Google issued no session token - the cookies may have expired, "
+    "or the account may be restricted"
+    " / 页面能打开但谷歌没有下发会话令牌 —— 可能是 Cookie 已失效，也可能是账号受限"
+)
+
+# 「跳登录页的壳子」页面的大小上限：那种页面只有一个 ServiceLogin 链接，几 KB 封顶；
+# 真正的 Gemini /app 页面是几百 KB。拿它把「真被打回登录页」与「页面正常但没给令牌」分开 ——
+# 正常的 Gemini 页面里本来就有 accounts.google.com（账号切换器），光凭这个字符串判不了。
+_LOGIN_STUB_MAX_BYTES = 8192
 
 
 def _response_url(resp) -> str:
@@ -1125,6 +1152,32 @@ def _is_google_signin_page(body: str, final_url: str = "") -> bool:
     if t and _SIGNIN_TITLE_RE.search(html.unescape(t.group(1)).strip()):
         return True
     return False
+
+
+def _looks_like_login_stub(body: str) -> bool:
+    """这个页面是「跳登录页的壳子」（改版前的形态：页面里没 token、只有指向 ServiceLogin 的链接）。
+
+    判据是「提到登录入口 + 页面很小」。只看字符串不看大小的话，正常的 Gemini /app 页面
+    （里面本来就有 accounts.google.com）会被判成被打回登录页。
+    """
+    body = body or ""
+    if len(body) > _LOGIN_STUB_MAX_BYTES:
+        return False
+    return "accounts.google.com" in body or "ServiceLogin" in body
+
+
+def _no_token_reason(body: str, final_url: str = "") -> str:
+    """没拿到 SNlM0e 时，如实说是哪一种（给面板 / 日志看的原因，空串 = 笼统的「被打回登录页」）。
+
+    ① 真的落在谷歌登录页本身 → AUTH_FULL_COOKIE_REQUIRED（缺完整 Cookie，谷歌 11-20 改版后的常态）；
+    ② 改版前的形态（跳登录页的壳子）→ "" ，调用方照旧报笼统的那句（既有文案不变）；
+    ③ 页面是正常的 Gemini 页面、谷歌只是没下发令牌 → NO_SESSION_TOKEN_ISSUED（真机实证，见那个常量）。
+    """
+    if _is_google_signin_page(body, final_url):
+        return AUTH_FULL_COOKIE_REQUIRED
+    if _looks_like_login_stub(body):
+        return ""
+    return NO_SESSION_TOKEN_ISSUED
 
 MODEL_HEADER_KEY = "x-goog-ext-525001261-jspb"
 
@@ -2198,6 +2251,28 @@ def encode_conversation_metadata(meta) -> str:
     return json.dumps(meta) if meta else ""
 
 
+def managed_cid_of(sent, observed) -> str:
+    """这一轮观测到的上游会话 id 里，属于「本服务新建的会话」的那个裸 cid；不是新建的 → ""。
+
+    白名单清理（issue #23）的唯一口径：**观测到的 cid ≠ 这一轮传进去的 cid 就是本服务新开的
+    会话** —— 续接轮上游自己另开了新会话（谷歌偶发）同样算。两边都用 parse_conversation_metadata
+    解析：响应与存储里的值是 ``json.dumps([cid, rid, rcid])``（v1.6.45 起，以 ``[`` 开头），也可能
+    是旧的 Python repr 或裸 ``c_`` 串 —— 直接拿 ``startswith("c_")`` 判会把线上**全部**真实格式
+    判成不合格，名单永远是空的，清理也就永远不生效（外部 PR 的致命 bug，它的测试替身返回的是
+    裸 ``c_new_1``，与线上格式不符才看着是绿的）。
+
+    传进去的那个 cid 绝不当成自建：它来自我们自己的会话记录，而万一哪天有调用方直接递来一个上游
+    cid，那是用户自己的会话 —— 记进名单就等于把它交给清理去删。
+    """
+    meta = parse_conversation_metadata(observed) if observed else None
+    if not meta:
+        return ""
+    sent_meta = parse_conversation_metadata(sent) if sent else None
+    if sent_meta is not None and sent_meta[0] == meta[0]:
+        return ""
+    return meta[0]
+
+
 def _response_conversation_metadata(payload: list) -> list | None:
     """从一帧响应 payload 里取续接三元组（流式与非流式共用，口径必须一致）。
 
@@ -2300,6 +2375,9 @@ class GeminiWebClient:
     _auth_error = ""
     _rotation_rejected_for: tuple | None = None
     _browser_pushes_in_flight = 0
+    # 「本服务新建了一个上游会话」的记录回调，由 AccountPool._init_account_client 装上（它手里
+    # 才有 account id）。None = 不记（独立使用 client 的脚本、测试替身）。见 _note_new_conversation。
+    conversation_observer = None
     # 还没有一次成功的心跳（见 _parse_models_from_status）
     _real_names: dict | None = None
     _reported_families: frozenset | None = None
@@ -2494,6 +2572,7 @@ class GeminiWebClient:
         """被打回登录页的具体原因，没有就是空串。只读。
 
         落在谷歌登录页本身（谷歌 11-20 改版后只带 PSID / PSIDTS 的常态）时是 AUTH_FULL_COOKIE_REQUIRED；
+        页面正常、谷歌只是没下发 SNlM0e（真机实证：没有 Pro 订阅的那个号）时是 NO_SESSION_TOKEN_ISSUED；
         改版前的形态（页面里没 token、只有登录链接）不是「缺完整 Cookie」，为空。AccountPool.get_status
         用它填 /admin/status 的 last_error —— 面板账号列表和浏览器插件读的是那里，不是 reload 的 503。
         与 auth_expired 同进同退：只在 _detect_login_redirect 置位，拿到 token 时清掉，reload 失败时一起回滚。
@@ -2622,13 +2701,14 @@ class GeminiWebClient:
                 signin = _is_google_signin_page(body, final_url)
                 token_match = None if signin else re.search(r'"SNlM0e":"([^"]+)"', body)
 
+                redirected = False
                 if token_match:
                     self._adopt_session_token(token_match.group(1), body)
                     self._healthy = True
                     await self._send_heartbeat()  # 拉取账号真实可用模型
                 else:
                     # 与 _obtain_session_token 同一判定：健康检查循环、/check 看到登录页也要记下来
-                    self._detect_login_redirect(body, final_url)
+                    redirected = self._detect_login_redirect(body, final_url)
 
                 # models_count 只认 RPC 的结果：之前还会拿 HTML 正则抓一遍模型名兜底，
                 # 而那条正则要求"数字.数字"（gemini-\d+\.\d+...），匹配不到 gemini-3-pro
@@ -2640,8 +2720,10 @@ class GeminiWebClient:
                     "models_count": len(self._available_models),
                     "checked_at": now,
                 }
-                if signin:
-                    result["error"] = AUTH_FULL_COOKIE_REQUIRED
+                # 原因如实报给面板：①缺完整 Cookie 的提示（signin 恒走这支）；③页面正常但谷歌
+                # 没下发令牌。②跳登录页的壳子仍然不带 error（既有行为不变，面板显示笼统那句）。
+                if redirected and self._auth_error:
+                    result["error"] = self._auth_error
         except Exception as e:
             result = {
                 "valid": False,
@@ -2720,16 +2802,21 @@ class GeminiWebClient:
             return False
 
     def _detect_login_redirect(self, body: str, final_url: str = "") -> bool:
-        """/app 页面被谷歌打回了登录页 → 置 auth_expired 并返回 True。
+        """/app 页面没给出可用的会话 → 置 auth_expired 并返回 True。
 
         这是 auth_expired 唯一的置位点（_obtain_session_token 与 check_account 都经过这里）。
-        两种形态：①最终落在谷歌登录页本身（_is_google_signin_page，谷歌 11-20 改版后的常态，页面里
-        还有 SNlM0e）；②页面里没有 token、只有指向登录页的链接（改版前的形态）。
+        三种形态（置位与否、判定条件与改动前**逐字节一致**，变的只有 _auth_error 里那句话，
+        口径见 _no_token_reason）：①最终落在谷歌登录页本身（_is_google_signin_page，谷歌 11-20
+        改版后的常态，页面里还有 SNlM0e）→ 缺完整 Cookie 的提示；②跳登录页的壳子（改版前的形态，
+        页面里没有 token、只有指向登录页的链接）→ 照旧笼统那句；③页面是正常的 Gemini 页面、谷歌
+        只是没下发令牌（真机实证过，那个号没有 Pro 订阅）→ 如实说「页面正常但没下发令牌」，
+        不再谎报「被打回登录页」让人白换一轮 Cookie。
+        三种都仍然算账号不可用：照旧置 auth_expired（浏览器保活插件只认 expired，自愈 / 停轮换的
+        闸口也都看它），只是面板和日志里能看出到底是哪一种。
         """
-        signin = _is_google_signin_page(body, final_url)
-        if signin or "accounts.google.com" in body or "ServiceLogin" in body:
+        if _is_google_signin_page(body, final_url) or "accounts.google.com" in body or "ServiceLogin" in body:
             self._auth_expired = True
-            self._auth_error = AUTH_FULL_COOKIE_REQUIRED if signin else ""
+            self._auth_error = _no_token_reason(body, final_url)
             return True
         return False
 
@@ -2781,8 +2868,10 @@ class GeminiWebClient:
                 logger.info("Session token acquired")
             else:
                 self._session_token = ""
-                if self._detect_login_redirect(body):
-                    msg = "Cookie expired - redirected to Google login page"
+                if self._detect_login_redirect(body, final_url):
+                    # 页面正常、只是没下发令牌时日志也要如实说（_auth_error 就是那句话）；
+                    # 真的被打回登录页（壳子页面）照旧是既有的笼统文案。
+                    msg = self._auth_error or "Cookie expired - redirected to Google login page"
                 elif len(body) < 1000:
                     msg = f"Invalid response (body too short: {len(body)} bytes)"
                 else:
@@ -2993,18 +3082,43 @@ class GeminiWebClient:
         发两次（[N,None,[1,None,1]] + [N,None,[0,None,1]]）合并去重，
         每项解析 cid=[0] title=[1] pinned=[2] timestamp=[5]([秒,纳秒])。
         返回 [{cid, title, pinned, ts}]，按 ts 降序。失败返回 []。
+
+        清理一律走 _list_web_chats_detail：失败与「这个账号没有会话」在这里是同一个 []，
+        据此判「名单里有、网页里没有」会在一次网络抖动后把名单清空（issue #23）。
+        """
+        return (await self._list_web_chats_detail(recent))[1]
+
+    async def _list_web_chats_detail(self, recent: int = 300) -> tuple[dict, list[dict]]:
+        """(拉取情况, 会话列表)。拉取情况 = {"ok": 两个视图都成功, "complete": 这一页没被截断,
+        "limit": 请求的条数}。
+
+        为什么要把这三件事分开（issue #23 的 3 / 4 条）：
+        - **失败**（RPC 回 None / 响应体解析不出来）与「真的一条会话都没有」都是空列表，不区分的话
+          清理会把「名单里有、网页里没有」判成「用户自己删过」，一次抖动就把名单清空，那些会话
+          从此永远删不掉；
+        - **这一页被截断**说明最旧的会话排在窗口之外，不是不存在，同样不能据此判定。判据刻意
+          放宽到「条数接近我们请求的 recent」（_LIST_NEAR_LIMIT_RATIO）：谷歌自己的单页上限可能
+          比我们请求的数小，只认 `len >= recent` 会把被截断的列表报成「完整」。
+        两种情况下调用方都必须整轮放弃 stale 判定。
         """
         rpc_id = "MaZiqc"
         seen: dict[str, dict] = {}
+        ok = True
+        complete = True
+        near_limit = max(1, int(recent * _LIST_NEAR_LIMIT_RATIO))
         for flag in (1, 0):
             payload = json.dumps([recent, None, [flag, None, 1]])
             raw = await self._batchexecute(rpc_id, payload)
             body = self._parse_wrb_body(raw, rpc_id)
             if not isinstance(body, list) or len(body) < 3:
+                ok = False
                 continue
             chat_list = body[2]
             if not isinstance(chat_list, list):
+                ok = False
                 continue
+            if len(chat_list) >= near_limit:
+                complete = False        # 这一页满了 / 接近上限：更旧的会话可能在窗口外
             for chat in chat_list:
                 if not (isinstance(chat, list) and chat and isinstance(chat[0], str)):
                     continue
@@ -3022,7 +3136,8 @@ class GeminiWebClient:
                     except (TypeError, ValueError, IndexError):
                         ts = 0.0
                 seen[cid] = {"cid": cid, "title": title, "pinned": pinned, "ts": ts}
-        return sorted(seen.values(), key=lambda c: c["ts"], reverse=True)
+        chats = sorted(seen.values(), key=lambda c: c["ts"], reverse=True)
+        return {"ok": ok, "complete": ok and complete, "limit": recent}, chats
 
     async def list_gems(self) -> list[dict]:
         """列出账号的自定义 Gem（CNgdBe / LIST_GEMS）。
@@ -3098,51 +3213,125 @@ class GeminiWebClient:
             return False
         return True
 
-    async def cleanup_old_web_chats(self, keep_hours: float = 24.0,
-                                    skip_pinned: bool = True) -> dict:
-        """清理超过 keep_hours 的网页端会话（置顶可选跳过）。
-        返回 {listed, deleted, skipped, failed}。
+    async def cleanup_managed_web_chats(self, managed, keep_hours: float = 24.0,
+                                        skip_pinned: bool = True) -> dict:
+        """**只**删 managed 这份清单里、超过 keep_hours 没活动的网页会话（issue #23）。
 
-        循环拉取+删除直到没有可删的为止：list_web_chats 单轮有上限（默认300），
-        重度账号堆积可能 >上限，最旧的会话排在列表外永远清不到。每轮删完重新拉，
-        删空一轮（本轮 deleted=0）或达到安全上限就停。
-        keep_hours 下界保护：至少保留 1 小时，防止误传 0/负值清空所有会话。
+        这是整个服务**唯一**一条会删网页会话的代码路径（老的 ``cleanup_old_web_chats`` 已经删掉：
+        它按时间删号下全部会话，就是 issue #23 那场数据丢失的来源）。删除集合严格 ⊆ managed：
+        清单外的会话无论多老、是否置顶，这里一个都不碰。managed 的两个来源：
+        - 自动清理：``app/core/managed_chats.py`` 给的这个账号的自建会话名单（``{cid: 记录时间}``
+          或任何可迭代的 cid 集合）—— 用户手动建的会话从机制上不可能进来；
+        - 管理端手动清理：人在 dry-run 清单上确认过的那批 cid（可能包含用户自己建的会话，所以
+          那条路要 ``confirm=true`` + 把清单原样回传，见 ``AccountPool.cleanup_confirmed_web_chats``）。
+
+        保守之处（任何不确定都选「不删」）：
+        - 列表拉取失败 → 整轮放弃，一个都不判缺失（``list_ok=False``）；
+        - 撞上单页上限 → 删窗口里看得见的，但不做缺失判定（``list_complete=False``）；每删掉一批
+          就重新拉一次（窗口会往前挪），这样排在 300 条之外的自建会话也清得到；
+        - 时间戳解析不出来（ts<=0）、仍在保留窗口内、置顶的，都跳过。
+
+        返回 {listed, deleted, skipped, failed, deleted_cids, seen_cids, missing_cids,
+        list_ok, list_complete, rounds}：名单本身由调用方（AccountPool）按这些事实更新 ——
+        client 不碰持久化，也不知道 account id。
         """
         keep_hours = max(1.0, keep_hours)
-        total_listed = total_deleted = total_skipped = total_failed = 0
-        max_rounds = 50  # 安全上限：单账号最多清 50 轮（每轮最多 300），防极端情况死循环
-        for _ in range(max_rounds):
-            chats = await self.list_web_chats()
-            if not chats:
+        wanted = {cid for cid in (managed or ()) if isinstance(cid, str) and _CID_RE.match(cid)}
+        cutoff = time.time() - keep_hours * 3600
+        deleted: list[str] = []
+        seen: set[str] = set()
+        remaining = set(wanted)
+        listed = skipped = failed = rounds = 0
+        list_ok = True
+        complete = False
+        for _ in range(_CLEANUP_MAX_ROUNDS):
+            if not remaining:
                 break
-            cutoff = time.time() - keep_hours * 3600
+            rounds += 1
+            info, chats = await self._list_web_chats_detail()
+            if not info["ok"]:
+                # 拉不到真相：这一轮什么都不判、什么都不删（已经删掉的照常上报）
+                list_ok = False
+                break
+            listed += len(chats)
+            complete = info["complete"]
+            by_cid = {c["cid"]: c for c in chats}
+            seen |= remaining & by_cid.keys()
             round_deleted = 0
-            round_skipped = 0
-            for chat in chats:
+            for cid in sorted(remaining & by_cid.keys()):
+                chat = by_cid[cid]
+                remaining.discard(cid)
                 if skip_pinned and chat.get("pinned"):
-                    total_skipped += 1
-                    round_skipped += 1
+                    skipped += 1
                     continue
                 ts = chat.get("ts", 0.0)
                 # ts<=0 说明时间戳没解析出来，保守跳过不删（避免误删）
-                if ts <= 0 or ts >= cutoff:
-                    total_skipped += 1
-                    round_skipped += 1
+                if not isinstance(ts, (int, float)) or isinstance(ts, bool) or ts <= 0 or ts >= cutoff:
+                    skipped += 1
                     continue
-                ok = await self.delete_web_chat(chat["cid"])
-                if ok:
-                    total_deleted += 1
+                if await self.delete_web_chat(cid):
+                    deleted.append(cid)
                     round_deleted += 1
                 else:
-                    total_failed += 1
-                await asyncio.sleep(0.3)  # 轻微间隔，避免触发限流
-            total_listed += len(chats)
-            # 本轮没删任何会话（剩下的要么置顶、要么在保留窗口内）→ 没有更多可清的，停止
-            if round_deleted == 0:
+                    failed += 1
+                await asyncio.sleep(0.3)        # 轻微间隔，避免触发限流
+            # 列表已经是完整的 → 没露面的就是真的不在了，不必再拉；
+            # 列表被上限截断、且这一轮确实删掉了东西 → 再拉一次，窗口会往前挪出更旧的会话。
+            if complete or round_deleted == 0:
                 break
-        logger.info(f"网页会话清理：deleted={total_deleted} skipped={total_skipped} failed={total_failed}")
-        return {"listed": total_listed, "deleted": total_deleted,
-                "skipped": total_skipped, "failed": total_failed}
+        if deleted or failed:
+            logger.info(f"网页会话清理（删除集合 ⊆ 给定清单）: deleted={len(deleted)} skipped={skipped} "
+                        f"failed={failed} wanted={len(wanted)} list_complete={complete and list_ok}")
+        return {"listed": listed, "deleted": len(deleted), "skipped": skipped, "failed": failed,
+                "deleted_cids": deleted, "seen_cids": sorted(seen),
+                "missing_cids": sorted(wanted - seen), "list_ok": list_ok,
+                "list_complete": bool(complete and list_ok), "rounds": rounds}
+
+    async def plan_web_chats_cleanup(self, keep_hours: float = 24.0, skip_pinned: bool = True,
+                                     managed=None, only_managed: bool = True,
+                                     recent: int = 300) -> dict:
+        """按时间清理的 dry-run：列出**将要被删**的会话，一个都不删（issue #23 的 6）。
+
+        面板上的手动清理必须先看这份清单再确认执行 —— 尤其 only_managed=False 那条路会删到用户
+        自己建的会话，是不可逆的。managed 给了的话每条都标上 ``managed``（是不是本服务自建的）。
+
+        这份清单不是「参考」，而是执行的**约束**：管理端 scope=all 真执行时要把清单里的 cid 原样
+        回传，删除集合只在那里面取（``AccountPool.cleanup_confirmed_web_chats``）。所以清单拉不全
+        也不会变成「确认 3 条、实际删 7 条」—— 只是这一次少删几条，再跑一遍 dry-run 就能接着清。
+        ``list_complete=False``（拉取失败 / 这一页接近上限）时 ``would_delete`` 只是下界，响应里
+        用 ``would_delete_is_lower_bound`` 明说，别让人以为清单就是全部。
+        """
+        keep_hours = max(1.0, keep_hours)
+        managed_set = {cid for cid in (managed or ()) if isinstance(cid, str)}
+        info, chats = await self._list_web_chats_detail(recent)
+        cutoff = time.time() - keep_hours * 3600
+        now = time.time()
+        to_delete: list[dict] = []
+        for chat in chats:
+            cid = chat["cid"]
+            is_managed = cid in managed_set
+            if only_managed and not is_managed:
+                continue
+            if skip_pinned and chat.get("pinned"):
+                continue
+            ts = chat.get("ts", 0.0)
+            if not isinstance(ts, (int, float)) or isinstance(ts, bool) or ts <= 0 or ts >= cutoff:
+                continue
+            to_delete.append({
+                "cid": cid,
+                # 标题是用户自己的内容：只截前 80 字给人核对，不进日志
+                "title": (chat.get("title") or "")[:80],
+                "pinned": bool(chat.get("pinned")),
+                "age_hours": round((now - ts) / 3600, 1),
+                "managed": is_managed,
+            })
+        complete = bool(info["ok"] and info["complete"])
+        return {"listed": len(chats), "list_ok": info["ok"], "list_complete": complete,
+                # 拉不全时这份清单只是「看得见的那部分」：数字是下界，不是全部
+                "would_delete_is_lower_bound": not complete,
+                "listed_limit": info.get("limit", recent),
+                "to_delete": to_delete, "would_delete": len(to_delete),
+                "keep_hours": keep_hours, "only_managed": only_managed}
 
     def _public_model_names(self) -> list[str]:
         """本账号对外列出的模型名：这一轮心跳报的网页真实名字，按心跳顺序（v1.6.54 R1）。
@@ -3518,6 +3707,23 @@ class GeminiWebClient:
         outer = json.dumps([None, json.dumps(inner)])
         return outer, uuid_val
 
+    def _note_new_conversation(self, sent: str, observed) -> None:
+        """刚观测到一个上游会话 id：是本服务新开的就交给名单回调（白名单清理的记录点，issue #23）。
+
+        记录点刻意放在「**刚解析出**会话 id」的位置，而不是只在成功返回时记：流式静默截断、断连、
+        超时、5xx、失败套话这几条路径上，会话**已经在谷歌那边建好了** —— 不记就成了永远删不掉的
+        垃圾（外部 PR 的漏洞之一：只在「本轮没传 conversation_id 且成功返回」时记）。
+        """
+        observer = self.conversation_observer
+        if observer is None:
+            return
+        try:
+            # 「是不是新建的」交给回调去判（managed_cid_of）：清理关着的时候那边一个 bool 就返回，
+            # 不解析、不记录 —— 只用业务接口的人这条路上多出的只有一次函数调用。
+            observer(sent, observed)
+        except Exception as e:      # 记名单绝不能影响这一轮生成
+            logger.warning(f"Could not note the new upstream conversation: {e}")
+
     async def generate(self, prompt: str, model: str, conversation_id: str = "",
                        attachments: list | None = None, gem_id: str | None = None,
                        extended_thinking=False) -> dict:
@@ -3809,7 +4015,10 @@ class GeminiWebClient:
                             keepalive_frames += 1
                             logger.debug(f"Gemini stream ({family}): keepalive frame #{keepalive_frames} "
                                          f"after {loop.time() - last_progress:.0f}s without progress")
-                        if conv:
+                        if conv and conv != last_conv:
+                            # 白名单清理的记录点（issue #23）：在**流还在跑的时候**就记下来，
+                            # 后面静默截断 / 超时 / 客户端断连都不会再有 final 事件。
+                            self._note_new_conversation(conversation_id, conv)
                             last_conv = conv
                         if thoughts:
                             last_thoughts = thoughts
@@ -4012,6 +4221,10 @@ class GeminiWebClient:
             raise HTTPStatusError(resp.status_code, resp.text[:200])
 
         result = self._parse_output(resp.text)
+
+        # 白名单清理的记录点（issue #23）：放在失败套话判定**之前** —— 那条路会抛异常，而会话
+        # 已经在谷歌那边建好了，不记就是永远删不掉的垃圾。
+        self._note_new_conversation(conversation_id, result.get("conversation_id"))
 
         # 谷歌的失败套话（规格 A.4）：解析完、下载图片之前就判 —— 非流式、buffered 带工具、深度研究、
         # 生图都经这里，手里也正好有这一轮发出去的 prompt（回声保护要用）。抛出去就自然不会写进

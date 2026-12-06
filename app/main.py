@@ -21,6 +21,8 @@ from app.core.settings_overrides import OVERRIDES_PATH
 from app.core.account_pool import account_pool
 from app.core.auth import verify_api_key, verify_admin_key, routed_path
 from app.core.limiter import limiter
+from app.core.managed_chats import managed_chats
+from app.core import web_chat_cleanup
 from app.core.fingerprint.version_sync import version_sync_loop
 from app.core.usage_stats import UsageStatsStore
 from app.core.usage_timer import snapshot_loop
@@ -112,30 +114,11 @@ async def lifespan(app: FastAPI):
 
     image_cleanup_task = asyncio.create_task(image_cleanup_loop())
 
-    async def web_chat_cleanup_loop():
-        # 定时清理 Gemini 网页端堆积的会话（API 每次对话都会在网页端留记录）。
-        # 保留窗口 >> 反代上下文窗口(6h)，不会误删正在续接的活跃对话；置顶可保留。
-        interval = max(1, settings.chat_cleanup_interval_hours) * 3600
-        while True:
-            await asyncio.sleep(interval)
-            try:
-                results = await account_pool.cleanup_web_chats(
-                    keep_hours=settings.chat_cleanup_keep_hours,
-                    skip_pinned=settings.chat_cleanup_skip_pinned,
-                )
-                total_deleted = sum(r.get("deleted", 0) for r in results if isinstance(r, dict))
-                if total_deleted:
-                    logger.info(f"[web_chat_cleanup] 清理网页会话 {total_deleted} 个")
-            except Exception as e:
-                logger.warning(f"[web_chat_cleanup] 清理异常: {e}")
-
-    web_chat_cleanup_task = None
+    # 网页会话清理循环（只删本服务自己建的，见 app/core/web_chat_cleanup.py / issue #23）。
+    # 关着的时候一个任务都不建；面板把开关打开时 app/routers/settings.py 会当场把它起起来 ——
+    # 循环只在启动时判一次开关的话，出厂关闭之后「在面板上打开」就永远不生效。
     if settings.chat_cleanup_enabled:
-        web_chat_cleanup_task = asyncio.create_task(web_chat_cleanup_loop())
-        logger.info(
-            f"Web chat cleanup loop started "
-            f"(keep {settings.chat_cleanup_keep_hours}h, every {settings.chat_cleanup_interval_hours}h)"
-        )
+        web_chat_cleanup.start()
 
     version_task = None
     if settings.version_sync_enabled:
@@ -172,18 +155,19 @@ async def lifespan(app: FastAPI):
         await image_cleanup_task
     except asyncio.CancelledError:
         pass
-    if web_chat_cleanup_task:
-        web_chat_cleanup_task.cancel()
-        try:
-            await web_chat_cleanup_task
-        except asyncio.CancelledError:
-            pass
+    await web_chat_cleanup.aclose()
     app.state.log_store.flush()
     try:
         # 退出前最后落一次用量计数（同步直调；关停阶段任何异常都不该挡住后续清理）
         access_key_store.flush()
     except Exception as e:
         logger.warning(f"[access_keys] 退出前落盘失败: {e}")
+    try:
+        # 自建会话名单是合批落盘的（见 app/core/managed_chats.py）：退出前把还没写的那几条写掉。
+        # 没有改动就什么都不写 —— 不开清理的部署根本不会多出这个文件。
+        await managed_chats.aclose()
+    except Exception as e:
+        logger.warning(f"[managed_chats] 退出前落盘失败: {e}")
     if snapshot_task:
         snapshot_task.cancel()
         try:

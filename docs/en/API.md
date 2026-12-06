@@ -1542,39 +1542,88 @@ curl http://localhost:5918/admin/web-chats \
 
 ### POST /admin/cleanup-web-chats
 
-Manually trigger time-range cleanup of web sessions. This endpoint runs the cleanup task asynchronously in the background and returns immediately.
+Manually clean up web sessions. **It is a dry run out of the box**: by default it only lists the sessions that *would* be deleted and deletes nothing; review the list, then execute with `dry_run=false`.
 
-- **Automatic cleanup is off by default and uses a whitelist**: `CHAT_CLEANUP_ENABLED` defaults to `false`. When enabled, automatic cleanup uses a whitelist mechanism and **only deletes upstream sessions created by this service itself** — it never deletes sessions manually created by the user on `gemini.google.com` (and deletes nothing in any uncertain situation).
-- **Historical sessions and manual one-off cleanup**: Historical sessions accumulated in the account before upgrading are not in the whitelist and cannot be touched by automatic cleanup. Full time-range cleanup is retained as a **manual one-off operation** on the admin side, which lists the sessions to be deleted for confirmation before executing.
+- **Automatic cleanup is off by default and uses a whitelist**: `CHAT_CLEANUP_ENABLED` defaults to `false`. When enabled, automatic cleanup **only deletes upstream sessions created by this service itself** — it never deletes sessions you created manually on `gemini.google.com` (and deletes nothing in any uncertain situation).
+- **Two scopes**: `managed` (default) touches only sessions created by this service; `all` lists/deletes **every** expired session on the account, **including the ones you created yourself**. `all` is the only way out for history that piled up before the upgrade (those are not in the whitelist, so automatic cleanup can never touch them).
+- **Two-step confirmation for `scope=all`**: (1) `dry_run=true` (the default) returns the list plus `cids`; (2) after reviewing it, execute with `dry_run=false` + `confirm=true` and **send the `cids` back verbatim**. The delete set is taken strictly from that list, so what you confirmed is exactly what gets deleted — never "3 shown, 7 deleted".
+- **The list may be incomplete**: Google returns one page of sessions at a time and gives no cursor, so completeness cannot be proven. When `list_complete=false`, `would_delete` is only a lower bound (`would_delete_is_lower_bound=true`); run the dry run again after executing, until the list comes back empty.
 
-**Request:**
+**Request Body:**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `keep_hours` | number | No | Retention window in hours (default: 24, floor: 1). |
+| `skip_pinned` | boolean | No | Whether to skip pinned sessions (default: true). |
+| `scope` | string | No | `managed` (default, only sessions created by this service) or `all` (every expired session on the account, including yours). |
+| `dry_run` | boolean | No | Defaults to `true`: list only, delete nothing. |
+| `confirm` | boolean | No | Must be `true` to actually execute `scope=all`. |
+| `cids` | string[] | No | The session ids from the dry-run list, sent back verbatim. **Required** when executing `scope=all`; for `scope=managed` it narrows the delete set further (whitelist ∩ list). |
+
+**Step 1 — review the list (nothing is deleted):**
+```bash
+curl -X POST http://localhost:5918/admin/cleanup-web-chats \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer sk-your-api-key" \
+  -d '{"keep_hours": 24, "skip_pinned": true, "scope": "all"}'
+```
+
+**Response (dry run, returned synchronously):**
+```json
+{
+  "status": "dry-run",
+  "scope": "all",
+  "would_delete": 2,
+  "cids": ["c_aaa", "c_bbb"],
+  "list_ok": true,
+  "list_complete": true,
+  "would_delete_is_lower_bound": false,
+  "accounts": [
+    {
+      "account_id": "account-0",
+      "listed": 7,
+      "listed_limit": 300,
+      "would_delete": 2,
+      "list_ok": true,
+      "list_complete": true,
+      "to_delete": [
+        {"cid": "c_aaa", "title": "...", "pinned": false, "age_hours": 503.2, "managed": false},
+        {"cid": "c_bbb", "title": "...", "pinned": false, "age_hours": 48.6, "managed": true}
+      ]
+    }
+  ]
+}
+```
+
+**Step 2 — execute after confirming:**
 ```bash
 curl -X POST http://localhost:5918/admin/cleanup-web-chats \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer sk-your-api-key" \
   -d '{
     "keep_hours": 24,
-    "skip_pinned": true
+    "scope": "all",
+    "dry_run": false,
+    "confirm": true,
+    "cids": ["c_aaa", "c_bbb"]
   }'
 ```
 
-**Request Body:**
-
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `keep_hours` | number | No | Retention window in hours (default: 24). |
-| `skip_pinned` | boolean | No | Whether to skip pinned sessions (default: true). |
-
-**Response:**
+**Response (execution runs in the background and returns immediately):**
 ```json
 {
   "status": "started",
-  "message": "Cleanup task started in background"
+  "scope": "all",
+  "confirmed": 2,
+  "message": "Cleanup started in the background; the delete set is taken only from the confirmed list. See the server logs."
 }
 ```
 
+> [!WARNING]
+> `scope=all` can delete **sessions you created yourself on `gemini.google.com`**, and that cannot be undone. Review the dry-run list first — the entries with `managed: false` are yours — and only then execute.
+
 > [!NOTE]
-> The cleanup task runs asynchronously in the background. Check server logs for completion status and deleted session counts.
+> Execution is asynchronous (0.3s between deletions, so a heavily loaded account can take minutes); deleted/failed counts appear in the server logs. `scope=managed` can be executed without `cids` (its delete set is already bounded by the whitelist); `scope=all` without `cids` returns 400.
 
 ### GET /admin/access-keys
 
