@@ -155,6 +155,15 @@ def test_access_key_works_via_x_api_key_and_query_token(client, monkeypatch, tmp
     assert store.get(key.id).request_count == 2
 
 
+def test_access_key_works_via_gemini_native_auth(client, monkeypatch, tmp_path):
+    """x-goog-api-key 头与 ?key= 查询参数是 Gemini 官方 SDK 的标准认证方式，与 Bearer 等价可用。"""
+    store = _isolate(monkeypatch, tmp_path)
+    key = store.create("gemini-sdk")
+    assert client.get(_API_PATH, headers={"x-goog-api-key": key.key}).status_code == 200
+    assert client.get(f"{_API_PATH}?key={key.key}").status_code == 200
+    assert store.get(key.id).request_count == 2
+
+
 def test_public_paths_stay_open_and_are_never_counted(client, monkeypatch, tmp_path):
     store = _isolate(monkeypatch, tmp_path)
     key = store.create("k", request_limit=1)

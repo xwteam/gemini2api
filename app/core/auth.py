@@ -64,7 +64,13 @@ def _is_public_path(path: str) -> bool:
 
 
 def _extract_request_key(request: Request) -> str:
-    """按既有优先级提取调用方提供的 key：Bearer → x-api-key → ?token=。"""
+    """按既有优先级提取调用方提供的 key：Bearer → x-api-key → x-goog-api-key → ?key= → ?token=。
+
+    x-goog-api-key 头与 ?key= 查询参数是 Gemini 官方 SDK 的标准认证方式。/v1beta 路由
+    本就面向 Gemini 官方 SDK（main.py 同时挂了裸 /v1beta 前缀），缺这两种提取通道时
+    官方 SDK 与按官方文档接的客户端（key 塞在 ?key= 或 x-goog-api-key 里）一律 401，
+    只能劝用户改用 Bearer/x-api-key 重拼客户端。?token= 保留不动，向后兼容。
+    """
     auth_header = request.headers.get("authorization", "")
     if auth_header.startswith("Bearer "):
         key = auth_header[7:].strip()
@@ -75,7 +81,12 @@ def _extract_request_key(request: Request) -> str:
     if key:
         return key
 
-    return request.query_params.get("token", "").strip()
+    key = request.headers.get("x-goog-api-key", "").strip()
+    if key:
+        return key
+
+    return (request.query_params.get("key", "").strip()
+            or request.query_params.get("token", "").strip())
 
 
 def _key_matches(provided: str, expected: str) -> bool:
@@ -88,7 +99,7 @@ def _key_matches(provided: str, expected: str) -> bool:
 def _missing_key_error() -> HTTPException:
     return HTTPException(
         status_code=401,
-        detail={"error": {"message": "Missing API key. Use Authorization: Bearer sk-xxx or x-api-key header.", "type": "auth_error"}},
+        detail={"error": {"message": "Missing API key. Use Authorization: Bearer sk-xxx, x-api-key or x-goog-api-key header, or ?key= query parameter.", "type": "auth_error"}},
     )
 
 
